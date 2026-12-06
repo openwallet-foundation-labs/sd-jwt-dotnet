@@ -88,6 +88,7 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
         _logger.LogDebug("SD-JWT signature is valid.");
 
         var hashAlgorithm = jwtPayload.Claims.FirstOrDefault(c => c.Type == SdJwtConstants.SdAlgorithmClaim)?.Value ?? SdJwtConstants.DefaultHashAlgorithm;
+        ValidateSdAlgorithmName(hashAlgorithm);
         var availableDisclosures = new Dictionary<string, Disclosure>();
         var disclosedDigests = new HashSet<string>();
 
@@ -464,6 +465,20 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
                 }
                 ValidateEmbeddedDigestsRecursive(item, seen);
             }
+        }
+    }
+
+    /// <summary>
+    /// RFC 9901 section 4.1.1: the _sd_alg value is a Hash Name String from the IANA
+    /// "Named Information Hash Algorithm" registry, and the comparison is case-sensitive.
+    /// Every registered name is lower-case, so a value with an upper-case letter
+    /// (for example "SHA-256") is not a registered name.
+    /// </summary>
+    private static void ValidateSdAlgorithmName(string hashAlgorithm)
+    {
+        if (!string.Equals(hashAlgorithm, hashAlgorithm.ToLowerInvariant(), StringComparison.Ordinal))
+        {
+            throw new SecurityTokenException($"The _sd_alg value '{hashAlgorithm}' is not a registered hash algorithm name. Names are case-sensitive (RFC 9901 section 4.1.1).");
         }
     }
 

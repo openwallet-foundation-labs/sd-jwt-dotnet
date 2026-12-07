@@ -80,7 +80,10 @@ public class StatusListOptions
     /// <summary>
     /// Gets or sets the issuer of the Referenced Token when status list issuer validation is enabled.
     /// </summary>
-    public string? CredentialIssuer { get; set; }
+    public string? CredentialIssuer
+    {
+        get; set;
+    }
 
     /// <summary>
     /// Gets or sets whether to validate the temporal validity of status lists.

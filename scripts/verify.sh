@@ -4,6 +4,7 @@ set -euo pipefail
 SOLUTION="${1:-SdJwt.Net.sln}"
 CONFIGURATION="${CONFIGURATION:-Release}"
 SKIP_FORMAT="${SKIP_FORMAT:-false}"
+CODE_FORMAT_WARN_ONLY="${CODE_FORMAT_WARN_ONLY:-false}"
 SKIP_VULNERABILITY_SCAN="${SKIP_VULNERABILITY_SCAN:-false}"
 DOTNET_STABILITY_ARGS=(
   "-m:1"
@@ -35,17 +36,21 @@ done < <(dotnet sln "${SOLUTION}" list | grep -E '^tests[\\/].*\.csproj$' | sort
 
 if [[ "${SKIP_FORMAT}" != "true" ]]; then
   step "Verify code formatting"
-  if ! dotnet format --verify-no-changes --verbosity normal "${SOLUTION}"; then
+  if dotnet format --verify-no-changes --verbosity normal "${SOLUTION}"; then
+    echo ".NET code is properly formatted."
+  else
     echo ""
-    echo ".NET code formatting issues detected!"
+    echo ".NET code formatting check failed."
     echo ""
     echo "To fix locally, run:"
     echo "  dotnet format ${SOLUTION}"
     echo ""
     echo "Or commit with the pre-commit hook enabled (it auto-formats)."
-    exit 1
+    if [[ "${CODE_FORMAT_WARN_ONLY}" != "true" ]]; then
+      exit 1
+    fi
+    echo "::warning title=.NET code formatting::.NET code formatting check failed. See the formatter output for details."
   fi
-  echo ".NET code is properly formatted."
 
   step "Verify Markdown formatting"
   file_count=$(find . -name '*.md' -not -path './node_modules/*' -not -path './.git/*' -type f 2>/dev/null | wc -l | tr -d ' ')

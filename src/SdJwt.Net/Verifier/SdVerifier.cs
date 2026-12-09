@@ -75,6 +75,7 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
         var tokenHandler = new JwtSecurityTokenHandler();
         _logger.LogDebug("Verifying SD-JWT signature...");
         var unverifiedToken = new JwtSecurityToken(sdJwt);
+        RejectCriticalHeader(unverifiedToken, "issuer-signed JWT");
         var issuerSigningKey = await _issuerKeyProvider(unverifiedToken);
 
         var sdJwtValidationParams = validationParameters.Clone();
@@ -118,6 +119,15 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
             throw new SecurityTokenException("Presentation contains disclosures that do not correspond to any digest in the SD-JWT.");
         }
 
+        // RFC 9901, Section 7.1, step 6: exp and nbf are checked in the processed payload, so a value
+        // carried in a Disclosure is checked against the current time like one in the issuer-signed JWT.
+        if (sdJwtValidationParams.ValidateLifetime)
+        {
+            var notBefore = ReadNumericDate(payloadNode, JwtRegisteredClaimNames.Nbf);
+            var expires = ReadNumericDate(payloadNode, JwtRegisteredClaimNames.Exp);
+            Validators.ValidateLifetime(notBefore, expires, validatedToken, sdJwtValidationParams);
+        }
+
         var kbVerified = false;
         JwtPayload? kbPayload = null;
         if (kbJwt != null && kbJwtValidationParameters != null)
@@ -140,6 +150,7 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
                 {
                     var jwkJson = jwkElement.GetRawText();
                     var holderPublicKey = new JsonWebKey(jwkJson);
+                    RejectCriticalHeader(new JwtSecurityToken(kbJwt), "Key Binding JWT");
                     var kbParams = kbJwtValidationParameters.Clone();
                     kbParams.IssuerSigningKey = holderPublicKey;
                     tokenHandler.ValidateToken(kbJwt, kbParams, out var validatedKbToken);
@@ -465,6 +476,44 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
                 }
                 ValidateEmbeddedDigestsRecursive(item, seen);
             }
+        }
+    }
+
+    /// <summary>
+    /// RFC 7515, Section 4.1.11: a JWS whose <c>crit</c> header lists an extension the recipient does not
+    /// understand and support is invalid. This library supports no JWS extensions, so any <c>crit</c> is refused.
+    /// </summary>
+    private static void RejectCriticalHeader(JwtSecurityToken token, string description)
+    {
+        if (token.Header.ContainsKey("crit"))
+        {
+            throw new SecurityTokenException($"The {description} has a 'crit' header parameter naming an extension that is not supported (RFC 7515, Section 4.1.11).");
+        }
+    }
+
+    /// <summary>
+    /// Reads a NumericDate claim of the processed payload, or returns null when the claim is absent.
+    /// </summary>
+    private static DateTime? ReadNumericDate(JsonObject payload, string claimName)
+    {
+        if (!payload.TryGetPropertyValue(claimName, out var node) || node == null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(node.ToJsonString());
+        if (document.RootElement.ValueKind != JsonValueKind.Number || !document.RootElement.TryGetDouble(out var seconds))
+        {
+            throw new SecurityTokenException($"The '{claimName}' claim is not a NumericDate.");
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(checked((long)(seconds * 1000))).UtcDateTime;
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException || ex is OverflowException)
+        {
+            throw new SecurityTokenException($"The '{claimName}' claim is out of range.", ex);
         }
     }
 

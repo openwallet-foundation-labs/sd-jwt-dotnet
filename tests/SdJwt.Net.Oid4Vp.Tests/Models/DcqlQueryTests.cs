@@ -289,6 +289,39 @@ public class DcqlQueryTests
         Assert.Single(deserialized.Values!);
     }
 
+    [Fact]
+    public void DcqlClaimsQuery_Deserialize_ReadsPathAndValuesAsPrimitives()
+    {
+        const string json = """{"path":["degrees",null,0,"type"],"values":["Master",1,true]}""";
+
+        var claimsQuery = JsonSerializer.Deserialize<DcqlClaimsQuery>(json)!;
+
+        Assert.Equal(new object?[] { "degrees", null, 0L, "type" }, claimsQuery.Path);
+        Assert.Equal(new object?[] { "Master", 1L, true }, claimsQuery.Values);
+        Assert.Null(Record.Exception(claimsQuery.Validate));
+        Assert.Equal(json, JsonSerializer.Serialize(claimsQuery));
+    }
+
+    [Theory]
+    [InlineData("""{"path":[1.5]}""")]
+    [InlineData("""{"path":[-1]}""")]
+    [InlineData("""{"path":[true]}""")]
+    [InlineData("""{"path":[{"a":1}]}""")]
+    [InlineData("""{"path":[["a"]]}""")]
+    [InlineData("""{"path":[]}""")]
+    public void DcqlClaimsQuery_Validate_WithInvalidPathFromJson_Throws(string json)
+    {
+        var claimsQuery = JsonSerializer.Deserialize<DcqlClaimsQuery>(json)!;
+
+        Assert.Throws<InvalidOperationException>(claimsQuery.Validate);
+    }
+
+    [Fact]
+    public void DcqlClaimsQuery_Deserialize_WithNonArrayPath_Throws()
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<DcqlClaimsQuery>("""{"path":"given_name"}"""));
+    }
+
     // ------------------------------------------------------------
     // AuthorizationRequest integration
     // ------------------------------------------------------------
@@ -567,6 +600,6 @@ public class DcqlQueryTests
             BindingFlags.NonPublic | BindingFlags.Static);
 
         Assert.NotNull(method);
-        return (CustomValidationResult)method.Invoke(null, [query, claims])!;
+        return (CustomValidationResult)method.Invoke(null, [query, claims, JsonSerializer.SerializeToElement(claims)])!;
     }
 }

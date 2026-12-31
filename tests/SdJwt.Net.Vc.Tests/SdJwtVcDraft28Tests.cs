@@ -57,6 +57,34 @@ public class SdJwtVcDraft28Tests : TestBase
         };
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Verify_WithNestedDisclosure_ReturnsProcessedPayload(bool jsonSerialization)
+    {
+        var payload = CreatePayload();
+        payload["address"] = new
+        {
+            locality = "Berlin",
+            postal_code = "10115"
+        };
+        var presentation = Present(payload, new
+        {
+            address = new
+            {
+                locality = true
+            }
+        });
+
+        var result = jsonSerialization
+            ? await CreateVerifier().VerifyJsonSerializationAsync(
+                JsonSerializer.Serialize(SdJwtJsonSerializer.ToFlattenedJsonSerialization(presentation)), ValidationParameters)
+            : await CreateVerifier().VerifyAsync(presentation, ValidationParameters);
+
+        result.ProcessedPayload!.Value.GetProperty("address").GetProperty("locality").GetString().Should().Be("Berlin");
+        result.ToString().Should().NotContain("Berlin");
+    }
+
     [Fact]
     public void Issue_WithAkaVcts_IncludesClaimInClear()
     {

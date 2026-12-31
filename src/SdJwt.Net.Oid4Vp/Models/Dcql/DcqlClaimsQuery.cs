@@ -24,17 +24,20 @@ public class DcqlClaimsQuery
     /// <summary>
     /// Gets or sets the path to the claim being requested.
     /// REQUIRED. An array of path elements that identifies the claim within the credential.
-    /// Each element is either a string (object key) or null (any array element).
+    /// Each element is a string (object key), a non-negative integer (array index) or null (all array elements).
     /// </summary>
     [JsonPropertyName("path")]
+    [JsonConverter(typeof(DcqlPrimitiveArrayConverter))]
     public object[] Path { get; set; } = Array.Empty<object>();
 
     /// <summary>
     /// Gets or sets the acceptable values for the claim.
     /// OPTIONAL. If present, the claim value in the presented credential MUST match
-    /// one of the specified values. Supports strings, numbers, and booleans.
+    /// one of the specified values in both type and value. Supports strings, integers, and booleans.
+    /// When <see cref="Path"/> selects several elements, one matching element is enough.
     /// </summary>
     [JsonPropertyName("values")]
+    [JsonConverter(typeof(DcqlPrimitiveArrayConverter))]
 #if NET6_0_OR_GREATER
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 #endif

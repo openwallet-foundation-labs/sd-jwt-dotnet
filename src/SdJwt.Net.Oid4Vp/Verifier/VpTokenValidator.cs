@@ -804,7 +804,12 @@ public class VpTokenValidator
                 return CustomValidationResult.Failed($"vp_token contains unknown DCQL credential id '{binding.CredentialQueryId}'");
             }
 
-            var validation = ValidateDcqlCredentialClaims(query, results[i].Claims);
+            if (results[i].VerificationResult?.ProcessedPayload is not JsonElement payload)
+            {
+                return CustomValidationResult.Failed($"verified payload is not available for DCQL credential id '{binding.CredentialQueryId}'");
+            }
+
+            var validation = ValidateDcqlCredentialClaims(query, results[i].Claims, payload);
             if (!validation.IsValid)
             {
                 return validation;
@@ -816,7 +821,8 @@ public class VpTokenValidator
 
     private static CustomValidationResult ValidateDcqlCredentialClaims(
         DcqlCredentialQuery query,
-        Dictionary<string, object> claims)
+        Dictionary<string, object> claims,
+        JsonElement payload)
     {
         var metaValidation = ValidateDcqlCredentialMeta(query, claims);
         if (!metaValidation.IsValid)
@@ -833,7 +839,7 @@ public class VpTokenValidator
         {
             foreach (var claim in query.Claims)
             {
-                var claimValidation = ValidateDcqlClaim(query.Id, claim, claims);
+                var claimValidation = ValidateDcqlClaim(query.Id, claim, payload);
                 if (!claimValidation.IsValid)
                 {
                     return claimValidation;
@@ -853,7 +859,7 @@ public class VpTokenValidator
             foreach (var claimId in claimSet)
             {
                 if (!claimsById.TryGetValue(claimId, out var claim) ||
-                    !ValidateDcqlClaim(query.Id, claim, claims).IsValid)
+                    !ValidateDcqlClaim(query.Id, claim, payload).IsValid)
                 {
                     satisfied = false;
                     break;
@@ -907,101 +913,21 @@ public class VpTokenValidator
     private static CustomValidationResult ValidateDcqlClaim(
         string credentialQueryId,
         DcqlClaimsQuery claim,
-        Dictionary<string, object> claims)
+        JsonElement payload)
     {
-        if (!TryResolveDcqlPath(claims, claim.Path, out var value))
+        var selected = DcqlClaimsPathProcessor.Select(payload, claim.Path);
+        if (selected.Count == 0)
         {
             return CustomValidationResult.Failed($"verified claims do not contain required DCQL claim for credential id '{credentialQueryId}'");
         }
 
-        if (claim.Values != null && !claim.Values.Any(expected => DcqlValueEquals(value, expected)))
+        if (claim.Values != null &&
+            !selected.Any(actual => claim.Values.Any(expected => DcqlClaimsPathProcessor.ValueMatches(actual, expected))))
         {
             return CustomValidationResult.Failed($"verified claim value does not satisfy DCQL values for credential id '{credentialQueryId}'");
         }
 
         return CustomValidationResult.Success();
-    }
-
-    private static bool TryResolveDcqlPath(object current, object[] path, out object? value)
-    {
-        value = current;
-        foreach (var element in path)
-        {
-            if (!TryResolveDcqlPathElement(value, element, out value))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool TryResolveDcqlPathElement(object? current, object? element, out object? value)
-    {
-        value = null;
-        if (current == null)
-        {
-            return false;
-        }
-
-        if (element is string propertyName)
-        {
-            if (current is Dictionary<string, object> dictionary &&
-                dictionary.TryGetValue(propertyName, out value))
-            {
-                return true;
-            }
-
-            if (current is IReadOnlyDictionary<string, object> readOnlyDictionary &&
-                readOnlyDictionary.TryGetValue(propertyName, out value))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        if (element == null)
-        {
-            if (current is IEnumerable<object> enumerable)
-            {
-                value = enumerable.FirstOrDefault();
-                return value != null;
-            }
-
-            return false;
-        }
-
-        var index = element switch
-        {
-            int i => i,
-            long l when l <= int.MaxValue => (int)l,
-            _ => -1
-        };
-
-        if (index < 0)
-        {
-            return false;
-        }
-
-        if (current is IList<object> list && index < list.Count)
-        {
-            value = list[index];
-            return true;
-        }
-
-        if (current is object[] array && index < array.Length)
-        {
-            value = array[index];
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool DcqlValueEquals(object? actual, object? expected)
-    {
-        return string.Equals(actual?.ToString(), expected?.ToString(), StringComparison.Ordinal);
     }
 
     private sealed class DcqlTokenBinding

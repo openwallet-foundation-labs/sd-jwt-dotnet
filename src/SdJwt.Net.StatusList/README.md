@@ -120,7 +120,9 @@ StatusClaim statusClaim = StatusClaim.FromCbor(encodedStatusClaim);
 var result = await statusVerifier.CheckStatusAsync(statusClaim, issuerKeyProvider, options, credentialIssuer);
 ```
 
-Supported algorithms are ES256, ES384, ES512, PS256, PS384, and PS512. HS256, HS384, and HS512 produce a COSE_Mac0 message and suit only closed systems that share a key. `SdJwt.Net.Mdoc` does not read the status element of an mdoc yet, so pass it to `StatusClaim.FromCbor` yourself.
+Supported algorithms are ES256, ES384, ES512, PS256, PS384, and PS512. HS256, HS384, and HS512 produce a COSE_Mac0 message and suit only closed systems that share a key.
+
+To use a list with mdoc credentials, pass `statusClaim.ToCbor()` to `MdocIssuerBuilder.WithStatus` and check the reference in an `IMdocRevocationProvider`. See [Revocation with a Token Status List](../SdJwt.Net.Mdoc/README.md#revocation-with-a-token-status-list) in the `SdJwt.Net.Mdoc` README.
 
 ## Common Use Cases
 

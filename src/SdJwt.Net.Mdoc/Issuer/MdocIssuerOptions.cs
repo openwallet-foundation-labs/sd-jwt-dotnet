@@ -29,6 +29,14 @@ public class MdocIssuerOptions
     }
 
     /// <summary>
+    /// CBOR-encoded status reference to include in the MSO (optional).
+    /// </summary>
+    public byte[]? Status
+    {
+        get; set;
+    }
+
+    /// <summary>
     /// Include device key in MSO for holder binding.
     /// </summary>
     public bool IncludeDeviceKey { get; set; } = true;

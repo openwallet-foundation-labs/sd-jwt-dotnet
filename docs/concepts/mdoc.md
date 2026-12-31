@@ -177,9 +177,30 @@ MobileSecurityObject
      signed: datetime
      validFrom: datetime
      validUntil: datetime
+  status (optional): reference to a revocation mechanism
 ```
 
 The MSO is signed by the issuer. This signature covers the **digests** of all data elements, not the values themselves - enabling selective disclosure at presentation time.
+
+### Revocation status
+
+An issuer can put an optional `status` element in the MSO. It tells the verifier where to check whether this mdoc has been revoked. With a Token Status List, it holds the URI of the list and the index of the mdoc in it:
+
+```text
+status
+  status_list
+     idx: 42
+     uri: "https://issuer.example.com/status/1"
+```
+
+The issuer signature covers the reference, so a holder cannot change or remove it. The holder also presents it every time, whichever elements are disclosed, so give each mdoc its own index.
+
+The second edition of ISO/IEC 18013-5 defines the element. RFC 10100 Section 6.3 defines the encoding of `status_list`. ISO mdocs use status lists in CWT format.
+
+- **Issue**: `MdocIssuerBuilder.WithStatus` takes the encoded reference, for example from `StatusClaim.ToCbor()` in `SdJwt.Net.StatusList`.
+- **Verify**: set `VerifyRevocation` and a `RevocationProvider`. The provider receives the reference in `MdocRevocationContext.Status`. The verifier rejects the mdoc if it is revoked or if the check cannot be completed.
+
+See the [SdJwt.Net.Mdoc README](../../src/SdJwt.Net.Mdoc/README.md#revocation-with-a-token-status-list) for a complete example.
 
 ### Namespace structure
 
@@ -588,6 +609,8 @@ SdJwt.Net.Mdoc/
      MdocVerifier.cs          # Verification
      MdocVerificationOptions.cs
      MdocVerificationResult.cs
+     IMdocRevocationProvider.cs  # Revocation check
+     MdocRevocationContext.cs    # Credential to check
   Handover/
      SessionTranscript.cs     # Session binding
      OpenId4VpHandover.cs     # Redirect flow
@@ -646,8 +669,15 @@ MSO.deviceKeyInfo.deviceKey = holder's public key
 // 2. Or through session transcript binding in OID4VP
 ```
 
+### Revocation checks
+
+- Checking a status list needs network access or a cached list. Decide how an offline verifier should behave. With `VerifyRevocation` on, it rejects an mdoc whose status it cannot check.
+- The provider decides what to do when an mdoc has no `status` element. Reject it if your ecosystem requires revocation support.
+- Only `status_list` is supported through `SdJwt.Net.StatusList`. The ISO `identifier_list` mechanism is kept when the MSO is parsed, but no package evaluates it.
+
 ## Related concepts
 
+- [Status List](status-list.md) - How status lists work
 - [Hello mdoc Tutorial](../tutorials/beginner/05-hello-mdoc.md) - Getting started
 - [mdoc Issuance Tutorial](../tutorials/intermediate/06-mdoc-issuance.md) - Credential creation
 - [mdoc OpenID4VP Integration](../tutorials/advanced/05-mdoc-integration.md) - Presentation flows

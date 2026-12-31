@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using PeterO.Cbor;
 using SdJwt.Net.Mdoc.Cose;
 using SdJwt.Net.Mdoc.Models;
 using SdJwt.Net.Mdoc.Namespaces;
@@ -119,6 +120,40 @@ public class MdocIssuerBuilder
     public MdocIssuerBuilder WithExpectedUpdate(DateTimeOffset expectedUpdate)
     {
         _options.ExpectedUpdate = expectedUpdate;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the status reference that lets verifiers check whether the mdoc has been revoked.
+    /// </summary>
+    /// <param name="encodedStatus">
+    /// The CBOR status structure defined in RFC 10100 Section 6.3, for example from <c>StatusClaim.ToCbor()</c>
+    /// in SdJwt.Net.StatusList.
+    /// </param>
+    /// <returns>The builder for chaining.</returns>
+    /// <exception cref="ArgumentException">The value is not a CBOR map with at least one status mechanism.</exception>
+    public MdocIssuerBuilder WithStatus(byte[] encodedStatus)
+    {
+        if (encodedStatus == null)
+            throw new ArgumentNullException(nameof(encodedStatus));
+
+        CBORObject status;
+        try
+        {
+            status = CBORObject.DecodeFromBytes(encodedStatus);
+        }
+        catch (CBORException ex)
+        {
+            throw new ArgumentException("Status is not valid CBOR.", nameof(encodedStatus), ex);
+        }
+
+        if (status.Type != CBORType.Map || status.Count == 0 || status.Keys.Any(k => k.Type != CBORType.TextString))
+        {
+            throw new ArgumentException(
+                "Status must be a CBOR map with at least one status mechanism.", nameof(encodedStatus));
+        }
+
+        _options.Status = (byte[])encodedStatus.Clone();
         return this;
     }
 

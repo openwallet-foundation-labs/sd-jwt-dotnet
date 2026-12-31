@@ -40,6 +40,16 @@ public class MobileSecurityObject : ICborSerializable
     /// </summary>
     public ValidityInfo ValidityInfo { get; set; } = new();
 
+    /// <summary>
+    /// CBOR-encoded value of the optional <c>status</c> element (ISO/IEC 18013-5 second edition), which refers
+    /// to a revocation mechanism such as a Token Status List (RFC 10100 Section 6.3).
+    /// <c>null</c> when the MSO has no status element. The structure is not validated.
+    /// </summary>
+    public byte[]? Status
+    {
+        get; set;
+    }
+
     /// <inheritdoc/>
     public byte[] ToCbor()
     {
@@ -67,6 +77,11 @@ public class MobileSecurityObject : ICborSerializable
             cbor.Add("deviceKeyInfo", DeviceKeyInfo.ToCborObject());
         }
         cbor.Add("validityInfo", ValidityInfo.ToCborObject());
+
+        if (Status != null)
+        {
+            cbor.Add("status", CBORObject.DecodeFromBytes(Status));
+        }
 
         return cbor;
     }
@@ -118,6 +133,11 @@ public class MobileSecurityObject : ICborSerializable
         if (cbor.ContainsKey("validityInfo"))
         {
             mso.ValidityInfo = ValidityInfo.FromCborObject(cbor["validityInfo"]);
+        }
+
+        if (cbor.ContainsKey("status"))
+        {
+            mso.Status = cbor["status"].EncodeToBytes();
         }
 
         return mso;

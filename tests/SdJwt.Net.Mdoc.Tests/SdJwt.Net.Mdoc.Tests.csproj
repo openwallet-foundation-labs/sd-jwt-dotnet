@@ -22,5 +22,6 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\src\SdJwt.Net.Mdoc\SdJwt.Net.Mdoc.csproj" />
+        <ProjectReference Include="..\..\src\SdJwt.Net.StatusList\SdJwt.Net.StatusList.csproj" />
     </ItemGroup>
 </Project>

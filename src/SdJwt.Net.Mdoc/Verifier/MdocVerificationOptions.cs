@@ -47,6 +47,7 @@ public class MdocVerificationOptions
 
     /// <summary>
     /// Whether to verify MSO revocation status per ISO 18013-5.
+    /// When enabled, an mdoc whose check cannot be completed is rejected.
     /// </summary>
     public bool VerifyRevocation
     {

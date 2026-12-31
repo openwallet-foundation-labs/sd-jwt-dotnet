@@ -191,6 +191,20 @@ if (result.IsValid)
 
 `ExpectedPresentationExchangeDefinition` uses the shared `SdJwt.Net.PresentationExchange.Models.PresentationDefinition` model. OID4VP request models remain available for request serialization, but verifier-side PEX constraint enforcement should use the shared Presentation Exchange package.
 
+### Parse a Request in a Wallet
+
+`AuthorizationRequestParser` accepts only signed request objects by default. Tell it how to find the verifier's key:
+
+```csharp
+var request = AuthorizationRequestParser.Parse(uri, new AuthorizationRequestParserOptions
+{
+    // Your code: return the key only if it is proven to belong to the client_id, for example through its certificate
+    JarSigningKeyResolver = token => ResolveTrustedVerifierKey(token)
+});
+```
+
+Parsing fails if the request is unsigned, the signature is invalid, or no key is configured. OpenID4VP allows unsigned requests, for example with the `redirect_uri` client identifier prefix. To accept them, set `RequireJarSignatureValidation = false`. The parser then checks no signatures at all, so anyone could have written the `client_id`.
+
 ### Security Features
 
 This library validates the following per OID4VP 1.0:

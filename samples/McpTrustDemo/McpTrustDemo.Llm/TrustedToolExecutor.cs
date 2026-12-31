@@ -49,7 +49,8 @@ public class TrustedToolExecutor
                     ["code_executor"] = "https://mcp-tools.enterprise.local",
                     ["secrets_vault"] = "https://mcp-tools.enterprise.local"
                 },
-                DefaultTokenLifetime = TimeSpan.FromSeconds(60)
+                DefaultTokenLifetime = TimeSpan.FromSeconds(60),
+                BindArguments = true
             });
     }
 
@@ -97,7 +98,7 @@ public class TrustedToolExecutor
         // Step 2: Call the MCP tool server with the capability token
         var client = _httpClientFactory.CreateClient("McpToolServer");
         var request = new HttpRequestMessage(HttpMethod.Post, $"/tools/{toolName}");
-        request.Headers.Add("Authorization", $"Bearer {mintResult.Token}");
+        request.Headers.Add("X-Agent-Trust-Token", mintResult.Token);
         request.Content = JsonContent.Create(arguments ?? new Dictionary<string, object>());
 
         try

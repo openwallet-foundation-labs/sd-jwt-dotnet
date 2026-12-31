@@ -21,8 +21,6 @@
     <ProjectReference
       Include="..\..\..\src\SdJwt.Net.AgentTrust.AspNetCore\SdJwt.Net.AgentTrust.AspNetCore.csproj" />
     <ProjectReference
-      Include="..\..\..\src\SdJwt.Net.AgentTrust.A2A\SdJwt.Net.AgentTrust.A2A.csproj" />
-    <ProjectReference
       Include="..\..\..\src\SdJwt.Net.AgentTrust.OpenTelemetry\SdJwt.Net.AgentTrust.OpenTelemetry.csproj" />
   </ItemGroup>
 </Project>

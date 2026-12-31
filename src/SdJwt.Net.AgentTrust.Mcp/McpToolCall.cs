@@ -13,9 +13,21 @@ public record McpToolCall
     public string ToolName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Action to perform (derived from arguments or method).
+    /// Action to perform. Null uses <see cref="McpClientTrustOptions.ToolActionMapping"/>. The host decides
+    /// it; do not take it from arguments that a model wrote.
     /// </summary>
-    public string Action { get; set; } = "Read";
+    public string? Action
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Optional resource the token is limited to.
+    /// </summary>
+    public string? Resource
+    {
+        get; set;
+    }
 
     /// <summary>
     /// Tool call arguments.
@@ -34,7 +46,8 @@ public record McpToolCall
     }
 
     /// <summary>
-    /// Optional request binding to bind the token to this specific tool invocation.
+    /// Optional request binding to bind the token to this specific tool invocation. It takes precedence over
+    /// <see cref="McpClientTrustOptions.BindArguments"/>.
     /// </summary>
     public RequestBinding? RequestBinding
     {

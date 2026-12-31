@@ -54,8 +54,14 @@ public class PolicyBuilder
     }
 
     /// <summary>
-    /// Adds delegation allow rule.
+    /// Allows one agent to act under authority that another agent delegated to it. The rule applies only to
+    /// delegated requests, so it does not change what the agent can do on its own authority.
     /// </summary>
+    /// <param name="fromAgent">Pattern for the agent that granted the authority.</param>
+    /// <param name="toAgent">Pattern for the agent that uses it.</param>
+    /// <param name="maxDepth">Deepest delegation permitted.</param>
+    /// <param name="constraints">Optional restrictions, such as the actions permitted.</param>
+    /// <returns>This builder.</returns>
     public PolicyBuilder AllowDelegation(
         string fromAgent,
         string toAgent,
@@ -73,49 +79,35 @@ public class PolicyBuilder
             MaxTokenLifetime = TimeSpan.FromSeconds(60)
         };
 
-        if (allowedActions.Count > 0)
+        var actions = allowedActions.Count > 0 ? allowedActions : ["*"];
+        foreach (var action in actions)
         {
-            // Allow only the explicitly delegated actions, and deny everything else for
-            // this delegated agent. The per-action allows must out-prioritise the catch-all
-            // deny so a listed action is permitted while any other action falls through to deny.
-            foreach (var action in allowedActions)
-            {
-                _rules.Add(new PolicyRule
-                {
-                    Name = $"allow-delegation:{fromAgent}:{toAgent}:{action}",
-                    AgentPattern = toAgent,
-                    ToolPattern = "*",
-                    ActionPattern = action,
-                    Effect = PolicyEffect.Allow,
-                    Priority = 5,
-                    Constraints = delegationConstraints
-                });
-            }
-
             _rules.Add(new PolicyRule
             {
-                Name = $"deny-delegation-action:{fromAgent}:{toAgent}",
+                Name = $"allow-delegation:{fromAgent}:{toAgent}:{action}",
                 AgentPattern = toAgent,
                 ToolPattern = "*",
-                ActionPattern = "*",
-                Effect = PolicyEffect.Deny,
-                Priority = 4
-            });
-        }
-        else
-        {
-            // No action restriction configured: delegate every action.
-            _rules.Add(new PolicyRule
-            {
-                Name = $"allow-delegation:{fromAgent}:{toAgent}",
-                AgentPattern = toAgent,
-                ToolPattern = "*",
-                ActionPattern = "*",
+                ActionPattern = action,
+                DelegatedByPattern = fromAgent,
+                MaxDelegationDepth = maxDepth,
                 Effect = PolicyEffect.Allow,
                 Priority = 5,
                 Constraints = delegationConstraints
             });
         }
+
+        // Anything else this agent asks for under the delegated authority is denied, even when a rule
+        // permits it on the agent's own authority.
+        _rules.Add(new PolicyRule
+        {
+            Name = $"deny-delegation:{fromAgent}:{toAgent}",
+            AgentPattern = toAgent,
+            ToolPattern = "*",
+            ActionPattern = "*",
+            DelegatedByPattern = fromAgent,
+            Effect = PolicyEffect.Deny,
+            Priority = 4
+        });
 
         return this;
     }

@@ -1,51 +1,24 @@
-using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
+using SdJwt.Net.AgentTrust.Policy;
 
 namespace SdJwt.Net.AgentTrust.Mcp;
 
 /// <summary>
 /// Configuration options for the MCP server trust guard.
 /// </summary>
-public record McpServerTrustOptions
+public record McpServerTrustOptions : CapabilityVerificationSettings
 {
     /// <summary>
-    /// Audience URI that this MCP server expects in tokens.
+    /// Mapping of tool names to the action each tool performs. A token for a listed tool must grant that
+    /// action. For a tool that is not listed, only the policy decides which actions are accepted.
     /// </summary>
-    public string Audience { get; set; } = string.Empty;
+    public IReadOnlyDictionary<string, string> ToolActionMapping { get; set; } = new Dictionary<string, string>();
 
     /// <summary>
-    /// Trusted issuer-to-key mappings for token verification.
+    /// Adds data from the call to the policy request, such as the signed-in user.
     /// </summary>
-    public IReadOnlyDictionary<string, SecurityKey> TrustedIssuers { get; set; } = new Dictionary<string, SecurityKey>();
-
-    /// <summary>
-    /// Security mode for verification strictness.
-    /// </summary>
-    public AgentTrustSecurityMode SecurityMode { get; set; } = AgentTrustSecurityMode.Pilot;
-
-    /// <summary>
-    /// Maximum allowed token lifetime. Tokens with longer exp-iat are rejected.
-    /// </summary>
-    public TimeSpan MaxTokenLifetime { get; set; } = TimeSpan.FromMinutes(5);
-
-    /// <summary>
-    /// Algorithms allowed for token signatures. Null allows any.
-    /// </summary>
-    public IReadOnlyCollection<string>? AllowedAlgorithms
+    public Action<McpToolCallRequest, PolicyRequest>? ConfigurePolicyRequest
     {
         get; set;
     }
-
-    /// <summary>
-    /// Whether to require tool manifest binding on tokens.
-    /// </summary>
-    public bool RequireToolManifestBinding
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Whether to enforce replay prevention.
-    /// </summary>
-    public bool EnforceReplayPrevention { get; set; } = true;
 }

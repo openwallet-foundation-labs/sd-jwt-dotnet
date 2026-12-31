@@ -6,7 +6,7 @@ namespace SdJwt.Net.AgentTrust.Policy;
 public record DelegationChain
 {
     /// <summary>
-    /// Original delegating agent.
+    /// Agent that granted the authority this request uses.
     /// </summary>
     public string DelegatedBy { get; set; } = string.Empty;
 
@@ -38,6 +38,14 @@ public record DelegationChain
     /// Parent token identifier.
     /// </summary>
     public string? ParentTokenId
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Agent at the start of the delegation chain.
+    /// </summary>
+    public string? RootIssuer
     {
         get; set;
     }

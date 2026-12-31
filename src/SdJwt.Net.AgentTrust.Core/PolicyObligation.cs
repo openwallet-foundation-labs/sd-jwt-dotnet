@@ -1,12 +1,13 @@
 namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
-/// Obligation imposed by a policy decision that MUST be enforced during execution.
+/// Obligation imposed by a policy decision. An adapter that cannot meet an obligation treats the
+/// decision as a denial.
 /// </summary>
 public sealed record PolicyObligation
 {
     /// <summary>
-    /// Whether a signed audit receipt is required.
+    /// Whether an audit receipt must be written before the operation runs.
     /// </summary>
     public bool RequireReceipt
     {
@@ -14,7 +15,8 @@ public sealed record PolicyObligation
     }
 
     /// <summary>
-    /// Whether human-in-the-loop approval is required.
+    /// Whether human approval is still outstanding. The adapters have no approval workflow, so this denies
+    /// the request. Obtain the approval, pass it in the policy request, and evaluate again.
     /// </summary>
     public bool RequireApproval
     {
@@ -38,15 +40,15 @@ public sealed record PolicyObligation
     }
 
     /// <summary>
-    /// Whether tool registry validation MUST be performed.
+    /// Whether the tool manifest hash MUST be present and validated.
     /// </summary>
-    public bool RequireToolRegistryValidation
+    public bool RequireToolManifestBinding
     {
         get; init;
     }
 
     /// <summary>
-    /// Claims that MUST be selectively disclosed.
+    /// Claims that MUST be disclosed, such as <c>ctx.correlationId</c>.
     /// </summary>
     public IReadOnlyList<string> RequiredDisclosures { get; init; } = [];
 }

@@ -1,8 +1,8 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
+using System.Text;
+using System.Text.Json;
 
 namespace SdJwt.Net.AgentTrust.Mcp;
 
@@ -11,11 +11,8 @@ namespace SdJwt.Net.AgentTrust.Mcp;
 /// </summary>
 public class McpServerTrustGuard
 {
-    private readonly CapabilityTokenVerifier _verifier;
-    private readonly IPolicyEngine _policyEngine;
+    private readonly PolicyEnforcedVerifier _verifier;
     private readonly McpServerTrustOptions _options;
-    private readonly IReceiptWriter _receiptWriter;
-    private readonly ILogger<McpServerTrustGuard> _logger;
 
     /// <summary>
     /// Initializes a new MCP server trust guard.
@@ -25,115 +22,142 @@ public class McpServerTrustGuard
     /// <param name="options">Server trust options.</param>
     /// <param name="receiptWriter">Audit receipt writer.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="keyResolver">Optional key resolver, used when the options have none.</param>
+    /// <exception cref="ArgumentException">The options are not usable.</exception>
     public McpServerTrustGuard(
         CapabilityTokenVerifier verifier,
         IPolicyEngine policyEngine,
         McpServerTrustOptions options,
         IReceiptWriter? receiptWriter = null,
-        ILogger<McpServerTrustGuard>? logger = null)
+        ILogger<PolicyEnforcedVerifier>? logger = null,
+        IJwksKeyResolver? keyResolver = null)
     {
-        _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
-        _policyEngine = policyEngine ?? throw new ArgumentNullException(nameof(policyEngine));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
-        _receiptWriter = receiptWriter ?? new LoggingReceiptWriter();
-        _logger = logger ?? NullLogger<McpServerTrustGuard>.Instance;
+        if (options == null)
+        {
+            throw new ArgumentNullException(nameof(options));
+        }
+
+        _verifier = new PolicyEnforcedVerifier(verifier, policyEngine, receiptWriter ?? new LoggingReceiptWriter(), logger);
+        _options = options with
+        {
+            KeyResolver = options.KeyResolver ?? keyResolver
+        };
+
+        var errors = _options.GetConfigurationErrors();
+        if (errors.Count > 0)
+        {
+            throw new ArgumentException(string.Join(" ", errors), nameof(options));
+        }
     }
 
     /// <summary>
-    /// Verifies a capability token for an inbound MCP tool call.
+    /// Verifies a capability token for an inbound MCP tool call whose arguments are not checked. Tokens that
+    /// are bound to arguments, limited to a resource or payload size, or need a proof are rejected.
     /// </summary>
     /// <param name="toolName">The tool being called.</param>
     /// <param name="token">The capability token.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The verification result.</returns>
-    public async Task<CapabilityVerificationResult> VerifyToolCallAsync(
+    public Task<CapabilityVerificationResult> VerifyToolCallAsync(
         string toolName,
         string token,
         CancellationToken cancellationToken = default)
+        => VerifyAsync(
+            new McpToolCallRequest { ToolName = toolName, Token = token }, new McpCallBinding { ToolName = toolName }, cancellationToken);
+
+    /// <summary>
+    /// Verifies a capability token against the inbound MCP tool call it came with.
+    /// </summary>
+    /// <param name="request">The received call.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The verification result. Run the tool only when it is valid, and apply its limits.</returns>
+    public Task<CapabilityVerificationResult> VerifyToolCallAsync(
+        McpToolCallRequest request,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(toolName))
+        if (request == null)
         {
-            return CapabilityVerificationResult.Failure("Tool name is required.", "invalid_tool");
+            throw new ArgumentNullException(nameof(request));
         }
 
-        if (string.IsNullOrWhiteSpace(token))
+        string canonical;
+        try
         {
-            return CapabilityVerificationResult.Failure("Token is required.", "missing_token");
+            canonical = JsonCanonicalizer.Canonicalize(RequestBinding.ToArguments(request.Arguments));
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException or NotSupportedException)
+        {
+            return RejectAsync(request, "The tool arguments are not valid JSON.", "invalid_arguments", cancellationToken);
         }
 
-        var verificationContext = new AgentTrustVerificationContext
-        {
-            ExpectedAudience = _options.Audience,
-            TrustedIssuers = _options.TrustedIssuers,
-            SecurityMode = _options.SecurityMode,
-            MaxTokenLifetime = _options.MaxTokenLifetime,
-            RequireToolManifestBinding = _options.RequireToolManifestBinding,
-            EnforceReplayPrevention = _options.EnforceReplayPrevention,
-            ExpectedToolId = toolName
-        };
-
-        if (_options.AllowedAlgorithms is not null)
-        {
-            verificationContext = verificationContext with
+        var bytes = Encoding.UTF8.GetBytes(canonical);
+        return VerifyAsync(
+            request,
+            new McpCallBinding
             {
-                AllowedAlgorithms = _options.AllowedAlgorithms
-            };
-        }
-
-        var verificationResult = await _verifier.VerifyAsync(token, verificationContext, cancellationToken);
-
-        if (!verificationResult.IsValid)
-        {
-            await WriteReceiptAsync(toolName, verificationResult, ReceiptDecision.Deny, verificationResult.Error);
-            return verificationResult;
-        }
-
-        if (verificationResult.Capability != null &&
-            !string.Equals(verificationResult.Capability.Tool, toolName, StringComparison.OrdinalIgnoreCase))
-        {
-            var mismatchResult = CapabilityVerificationResult.Failure(
-                $"Token tool '{verificationResult.Capability.Tool}' does not match requested tool '{toolName}'.",
-                "tool_mismatch");
-            await WriteReceiptAsync(toolName, verificationResult, ReceiptDecision.Deny, mismatchResult.Error);
-            return mismatchResult;
-        }
-
-        var policyResult = await _policyEngine.EvaluateAsync(new PolicyRequest
-        {
-            AgentId = verificationResult.Issuer ?? string.Empty,
-            Tool = toolName,
-            Action = verificationResult.Capability?.Action ?? string.Empty,
-            Context = verificationResult.Context
-        }, cancellationToken);
-
-        if (!policyResult.IsPermitted)
-        {
-            await WriteReceiptAsync(toolName, verificationResult, ReceiptDecision.Deny, policyResult.DenialReason);
-            return CapabilityVerificationResult.Failure(
-                policyResult.DenialReason ?? "Policy denied.",
-                policyResult.DenialCode ?? "policy_denied");
-        }
-
-        await WriteReceiptAsync(toolName, verificationResult, ReceiptDecision.Allow, null);
-        return verificationResult;
+                ToolName = request.ToolName,
+                ArgumentsHash = RequestBinding.ComputeHash(bytes),
+                PayloadBytes = bytes.Length,
+                SchemaHash = request.SchemaHash
+            },
+            cancellationToken);
     }
 
-    private Task WriteReceiptAsync(
-        string toolName,
-        CapabilityVerificationResult result,
-        ReceiptDecision decision,
-        string? denyReason)
+    private Task<CapabilityVerificationResult> VerifyAsync(
+        McpToolCallRequest request,
+        McpCallBinding call,
+        CancellationToken cancellationToken)
     {
-        return _receiptWriter.WriteAsync(new AuditReceipt
+        if (string.IsNullOrWhiteSpace(request.ToolName))
         {
-            TokenId = result.TokenId ?? string.Empty,
-            Timestamp = DateTimeOffset.UtcNow,
-            Decision = decision,
-            Tool = toolName,
-            Action = result.Capability?.Action ?? string.Empty,
-            CorrelationId = result.Context?.CorrelationId ?? string.Empty,
-            AgentId = result.Issuer,
-            DenyReason = denyReason
-        });
+            return RejectAsync(request, "Tool name is required.", "invalid_tool", cancellationToken);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Token))
+        {
+            return RejectAsync(request, "Token is required.", "missing_token", cancellationToken);
+        }
+
+        var action = request.Action;
+        if (string.IsNullOrWhiteSpace(action))
+        {
+            _options.ToolActionMapping.TryGetValue(request.ToolName, out action);
+        }
+
+        return _verifier.VerifyAsync(
+            request.Token,
+            _options.CreateContext() with
+            {
+                ExpectedToolId = request.ToolName,
+                ExpectedAction = action,
+                ExpectedResource = request.Resource,
+                Authorize = (verified, _) => Task.FromResult(
+                    string.IsNullOrWhiteSpace(request.Resource) && !ResourceScope.Covers(verified.Capability!.Resource, "*")
+                        ? CapabilityVerificationResult.Failure(
+                            "The token is limited to a resource, but the call names none.",
+                            "resource_unknown",
+                            CapabilityFailureKind.InsufficientScope)
+                        : verified),
+                McpCall = call,
+                ActualRequest = request.HttpRequest,
+                ProofMaterial = request.Proof
+            },
+            policyRequest => _options.ConfigurePolicyRequest?.Invoke(request, policyRequest),
+            cancellationToken);
     }
+
+    // Goes through the shared verifier so that the rejection is recorded.
+    private Task<CapabilityVerificationResult> RejectAsync(
+        McpToolCallRequest request,
+        string error,
+        string code,
+        CancellationToken cancellationToken)
+        => _verifier.VerifyAsync(
+            (_, _) => Task.FromResult(CapabilityVerificationResult.Failure(error, code)),
+            _options.CreateContext() with
+            {
+                ExpectedToolId = request.ToolName
+            },
+            configureRequest: null,
+            cancellationToken);
 }

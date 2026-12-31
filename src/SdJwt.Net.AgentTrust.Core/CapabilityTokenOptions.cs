@@ -31,7 +31,18 @@ public record CapabilityTokenOptions
     public TimeSpan Lifetime { get; set; } = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// Optional claims to disclose.
+    /// Latest expiry the token may have. The expiry that <see cref="Lifetime"/> gives is lowered to it, so the
+    /// token cannot outlive the grant it comes from.
+    /// </summary>
+    public DateTimeOffset? NotAfter
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Claims to make selectively disclosable, so a holder can withhold them from a later recipient.
+    /// Allowed values are <c>ctx.correlationId</c>, <c>ctx.workflowId</c> and <c>ctx.stepId</c>. Claims that
+    /// limit authority are never disclosable, because a holder could hide the limit.
     /// </summary>
     public IReadOnlyList<string>? DisclosableClaims
     {

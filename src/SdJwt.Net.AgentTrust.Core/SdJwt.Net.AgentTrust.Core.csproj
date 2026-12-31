@@ -13,6 +13,12 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.12.1" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The delegation chain validator verifies parent tokens without using them up. -->
+    <InternalsVisibleTo Include="SdJwt.Net.AgentTrust.A2A" />
+    <InternalsVisibleTo Include="SdJwt.Net.AgentTrust.Mcp" />
+    <InternalsVisibleTo Include="SdJwt.Net.AgentTrust.Policy" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SdJwt.Net\SdJwt.Net.csproj" />
   </ItemGroup>
   <ItemGroup>

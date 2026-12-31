@@ -1,78 +1,59 @@
-using Microsoft.IdentityModel.Tokens;
+using Microsoft.AspNetCore.Http;
 using SdJwt.Net.AgentTrust.Core;
+using SdJwt.Net.AgentTrust.Policy;
 
 namespace SdJwt.Net.AgentTrust.AspNetCore;
 
 /// <summary>
 /// Verification middleware options.
 /// </summary>
-public record AgentTrustVerificationOptions
+public record AgentTrustVerificationOptions : CapabilityVerificationSettings
 {
     /// <summary>
-    /// Expected audience.
+    /// Header that carries the token.
     /// </summary>
-    public required string Audience
+    public string TokenHeaderName { get; set; } = "Authorization";
+
+    /// <summary>
+    /// Authentication scheme for tokens without a DPoP proof. The <c>DPoP</c> scheme is always accepted
+    /// too. Set it to an empty string when the header holds only the token.
+    /// </summary>
+    public string TokenHeaderPrefix { get; set; } = "Bearer";
+
+    /// <summary>
+    /// Header that carries the DPoP proof.
+    /// </summary>
+    public string DpopHeaderName { get; set; } = "DPoP";
+
+    /// <summary>
+    /// Header that carries the idempotency key compared with <see cref="RequestBinding.IdempotencyKey"/>.
+    /// </summary>
+    public string IdempotencyKeyHeaderName { get; set; } = "Idempotency-Key";
+
+    /// <summary>
+    /// Scheme and host clients use, such as <c>https://api.example.com</c>. Set it when a proxy changes
+    /// either one. When null, the values come from the request, so restrict the accepted hosts.
+    /// </summary>
+    public string? PublicOrigin
     {
-        get; init;
+        get; set;
     }
 
     /// <summary>
-    /// Trusted issuers and keys.
+    /// Largest body, in bytes, the middleware reads to check a body hash or payload limit. Larger bodies get status 413.
     /// </summary>
-    public IReadOnlyDictionary<string, SecurityKey> TrustedIssuers
+    public int MaxVerifiedBodyBytes { get; set; } = 1024 * 1024;
+
+    /// <summary>
+    /// Adds data from the request to the policy request, such as the signed-in user.
+    /// </summary>
+    public Action<HttpContext, PolicyRequest>? ConfigurePolicyRequest
     {
-        get; init;
-    } =
-        new Dictionary<string, SecurityKey>();
-
-    /// <summary>
-    /// Token header name.
-    /// </summary>
-    public string TokenHeaderName { get; init; } = "Authorization";
-
-    /// <summary>
-    /// Token header prefix (RFC 6750 Bearer scheme recommended for SD-JWT tokens).
-    /// </summary>
-    public string TokenHeaderPrefix { get; init; } = "Bearer";
+        get; set;
+    }
 
     /// <summary>
     /// Excluded path patterns.
     /// </summary>
-    public IReadOnlyList<string> ExcludedPaths { get; init; } = ["/health", "/ready", "/.well-known/*"];
-
-    /// <summary>
-    /// Emit receipts.
-    /// </summary>
-    public bool EmitReceipts { get; init; } = true;
-
-    /// <summary>
-    /// Security mode for verification strictness.
-    /// </summary>
-    public AgentTrustSecurityMode SecurityMode { get; init; } = AgentTrustSecurityMode.Pilot;
-
-    /// <summary>
-    /// Maximum allowed token lifetime. Tokens with longer exp-iat are rejected.
-    /// </summary>
-    public TimeSpan MaxTokenLifetime { get; init; } = TimeSpan.FromMinutes(5);
-
-    /// <summary>
-    /// Algorithms allowed for token signatures. Null allows any.
-    /// </summary>
-    public IReadOnlyCollection<string>? AllowedAlgorithms
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// Whether to require tool manifest binding on tokens.
-    /// </summary>
-    public bool RequireToolManifestBinding
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// Whether to enforce replay prevention.
-    /// </summary>
-    public bool EnforceReplayPrevention { get; init; } = true;
+    public IReadOnlyList<string> ExcludedPaths { get; set; } = ["/health", "/ready", "/.well-known/*"];
 }

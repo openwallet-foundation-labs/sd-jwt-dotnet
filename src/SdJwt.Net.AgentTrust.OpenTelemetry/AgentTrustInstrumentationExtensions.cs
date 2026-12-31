@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using SdJwt.Net.AgentTrust.Core;
@@ -39,5 +41,21 @@ public static class AgentTrustInstrumentationExtensions
         }
 
         return builder.AddMeter(AgentTrustMetrics.MeterName);
+    }
+
+    /// <summary>
+    /// Registers a receipt writer and counts the receipts it writes. It replaces an earlier registration.
+    /// </summary>
+    /// <typeparam name="TWriter">Writer that stores the receipts.</typeparam>
+    /// <param name="services">Service collection.</param>
+    /// <returns>The service collection.</returns>
+    public static IServiceCollection AddAgentTrustReceiptWriter<TWriter>(this IServiceCollection services)
+        where TWriter : class, IReceiptWriter
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<TWriter>();
+        services.RemoveAll<IReceiptWriter>();
+        services.AddSingleton<IReceiptWriter>(provider => new TelemetryReceiptWriter(provider.GetRequiredService<TWriter>()));
+        return services;
     }
 }

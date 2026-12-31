@@ -9,17 +9,26 @@ namespace SdJwt.Net.AgentTrust.Maf;
 public record AgentTrustServiceOptions
 {
     /// <summary>
-    /// Nonce store type.
+    /// Nonce store type. When null, a registered store is kept, or <see cref="MemoryNonceStore"/> is used.
     /// </summary>
-    public Type NonceStoreType { get; init; } = typeof(MemoryNonceStore);
+    public Type? NonceStoreType
+    {
+        get; set;
+    }
 
     /// <summary>
-    /// Receipt writer type.
+    /// Receipt writer type. When null, a registered writer is kept, or <see cref="LoggingReceiptWriter"/> is used.
     /// </summary>
-    public Type ReceiptWriterType { get; init; } = typeof(LoggingReceiptWriter);
+    public Type? ReceiptWriterType
+    {
+        get; set;
+    }
 
     /// <summary>
-    /// Policy engine type.
+    /// Policy engine type. When null, a registered engine is kept, or every call is denied.
     /// </summary>
-    public Type PolicyEngineType { get; init; } = typeof(DefaultPolicyEngine);
+    public Type? PolicyEngineType
+    {
+        get; set;
+    }
 }

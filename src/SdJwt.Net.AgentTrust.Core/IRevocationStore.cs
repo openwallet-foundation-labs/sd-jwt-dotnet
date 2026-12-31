@@ -2,7 +2,7 @@ namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
 /// Store for checking whether tokens, agents, tools, or other entities
-/// have been revoked. Supports the 10 revocation targets defined in the spec.
+/// have been revoked. The verifier consults it when one is supplied, and rejects the token when it does not answer.
 /// </summary>
 public interface IRevocationStore
 {

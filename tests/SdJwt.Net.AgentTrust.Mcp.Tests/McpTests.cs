@@ -3,7 +3,7 @@ using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Mcp;
 using SdJwt.Net.AgentTrust.Policy;
-using System.Text;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace SdJwt.Net.AgentTrust.Mcp.Tests;
@@ -50,7 +50,7 @@ public class McpToolCallTests
         var call = new McpToolCall();
 
         call.ToolName.Should().BeEmpty();
-        call.Action.Should().Be("Read");
+        call.Action.Should().BeNull();
         call.Arguments.Should().BeNull();
         call.Context.Should().BeNull();
     }
@@ -118,8 +118,7 @@ public class McpServerTrustOptionsTests
 
 public class McpServerTrustGuardTests
 {
-    private static readonly SymmetricSecurityKey DefaultKey =
-        new(Encoding.UTF8.GetBytes("0123456789ABCDEF0123456789ABCDEF"));
+    private static readonly ECDsaSecurityKey DefaultKey = new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
 
     [Fact]
     public async Task VerifyToolCallAsync_WithEmptyToolName_ReturnsFailure()
@@ -190,7 +189,7 @@ public class McpServerTrustGuardTests
     public async Task VerifyToolCallAsync_WithValidTokenAndMatchingTool_ReturnsSuccess()
     {
         var nonceStore = new MemoryNonceStore();
-        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
         var verifier = new CapabilityTokenVerifier(nonceStore);
         var policyEngine = new AlwaysPermitPolicyEngine();
         var options = new McpServerTrustOptions
@@ -200,7 +199,7 @@ public class McpServerTrustGuardTests
             {
                 ["agent://alpha"] = DefaultKey
             },
-            AllowedAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+            AllowedAlgorithms = new[] { SecurityAlgorithms.EcdsaSha256 }
         };
         var guard = new McpServerTrustGuard(verifier, policyEngine, options);
 
@@ -221,7 +220,7 @@ public class McpServerTrustGuardTests
     public async Task VerifyToolCallAsync_WithToolMismatch_ReturnsFailure()
     {
         var nonceStore = new MemoryNonceStore();
-        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
         var verifier = new CapabilityTokenVerifier(nonceStore);
         var policyEngine = new AlwaysPermitPolicyEngine();
         var options = new McpServerTrustOptions
@@ -252,7 +251,7 @@ public class McpServerTrustGuardTests
     public async Task VerifyToolCallAsync_WithPolicyDenial_ReturnsFailure()
     {
         var nonceStore = new MemoryNonceStore();
-        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
         var verifier = new CapabilityTokenVerifier(nonceStore);
         var policyEngine = new AlwaysDenyPolicyEngine();
         var options = new McpServerTrustOptions

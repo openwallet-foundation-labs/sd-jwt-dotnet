@@ -7,28 +7,32 @@ using System.Text.Json;
 namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
-/// Default <see cref="ISdJwtKeyBindingValidator"/> implementation.
-/// Validates the Key Binding JWT of an SD-JWT+KB presentation: the holder key declared in the
-/// SD-JWT's <c>cnf.jwk</c> must match the expected thumbprint (<c>cnf.jkt</c>) from the capability
-/// token, the KB-JWT must be signed by that key, carry <c>typ=kb+jwt</c>, and bind to the
-/// expected audience and nonce.
+/// Default <see cref="ISdJwtKeyBindingValidator"/> implementation per RFC 9901 Section 7.3.
+/// The holder key is taken only from the <c>cnf.jwk</c> of an issuer-signed JWT that the caller has
+/// already verified, so a presentation built around a different JWT is rejected.
 /// </summary>
 public sealed class SdJwtKeyBindingValidator : ISdJwtKeyBindingValidator
 {
     private const string ProofType = "kb-jwt";
-    private const string KbTokenType = "kb+jwt";
 
-    private static readonly string[] AllowedAlgorithms =
-    [
-        SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.EcdsaSha384, SecurityAlgorithms.EcdsaSha512,
-        SecurityAlgorithms.RsaSsaPssSha256, SecurityAlgorithms.RsaSsaPssSha384, SecurityAlgorithms.RsaSsaPssSha512,
-        SecurityAlgorithms.RsaSha256, SecurityAlgorithms.RsaSha384, SecurityAlgorithms.RsaSha512
-    ];
+    private readonly TimeSpan _maxProofAge;
+    private readonly TimeSpan _clockSkew;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SdJwtKeyBindingValidator"/> class.
+    /// </summary>
+    /// <param name="maxProofAge">Maximum accepted age of the KB-JWT based on its <c>iat</c>. Defaults to 5 minutes. The clock skew is added to it.</param>
+    /// <param name="clockSkew">How far in the future <c>iat</c> may be. Defaults to 30 seconds.</param>
+    public SdJwtKeyBindingValidator(TimeSpan? maxProofAge = null, TimeSpan? clockSkew = null)
+    {
+        _maxProofAge = maxProofAge ?? TimeSpan.FromMinutes(5);
+        _clockSkew = clockSkew ?? TimeSpan.FromSeconds(30);
+    }
 
     /// <inheritdoc/>
     public Task<ProofValidationResult> ValidateAsync(
         string sdJwtPresentation,
-        string expectedJwkThumbprint,
+        string verifiedIssuerJwt,
         string expectedAudience,
         string? expectedNonce = null,
         CancellationToken cancellationToken = default)
@@ -38,9 +42,14 @@ public sealed class SdJwtKeyBindingValidator : ISdJwtKeyBindingValidator
             return Fail("SD-JWT key binding presentation is missing.", "missing_kb_presentation");
         }
 
-        if (string.IsNullOrWhiteSpace(expectedJwkThumbprint))
+        if (string.IsNullOrWhiteSpace(verifiedIssuerJwt))
         {
-            return Fail("Expected JWK thumbprint (cnf.jkt) is missing.", "missing_cnf_jkt");
+            return Fail("The verified issuer-signed JWT is missing.", "missing_verified_jwt");
+        }
+
+        if (string.IsNullOrWhiteSpace(expectedAudience))
+        {
+            return Fail("The expected audience is missing.", "missing_expected_audience");
         }
 
         Models.ParsedPresentation parsed;
@@ -48,53 +57,41 @@ public sealed class SdJwtKeyBindingValidator : ISdJwtKeyBindingValidator
         {
             parsed = Utils.SdJwtParser.ParsePresentation(sdJwtPresentation);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or JsonException or SecurityTokenException)
         {
-            return Fail($"Could not parse SD-JWT presentation: {ex.Message}", "kb_parse_error");
+            return Fail("Could not parse the SD-JWT presentation.", "kb_parse_error");
         }
 
-        if (!parsed.IsKeyBindingPresentation || parsed.RawKeyBindingJwt == null || parsed.UnverifiedKeyBindingJwt == null)
+        var kbJwt = parsed.UnverifiedKeyBindingJwt;
+        if (!parsed.IsKeyBindingPresentation || parsed.RawKeyBindingJwt == null || kbJwt == null)
         {
             return Fail("Presentation does not contain a Key Binding JWT.", "missing_kb_jwt");
         }
 
-        // The holder public key is declared in the SD-JWT body's cnf.jwk.
-        JsonWebKey holderKey;
-        try
+        if (!AgentTrustCrypto.FixedTimeEquals(parsed.RawSdJwt, verifiedIssuerJwt))
         {
-            holderKey = ExtractCnfJwk(parsed.UnverifiedSdJwt);
-        }
-        catch (Exception ex)
-        {
-            return Fail($"Could not read holder key from cnf.jwk: {ex.Message}", "missing_cnf_jwk");
+            return Fail("The Key Binding JWT was presented with a different SD-JWT.", "kb_token_mismatch");
         }
 
-        // That key must match the thumbprint the capability token was bound to.
-        string actualThumbprint;
+        JsonWebKey? holderKey;
+        string thumbprint;
         try
         {
-            actualThumbprint = Base64UrlEncoder.Encode(holderKey.ComputeJwkThumbprint());
-        }
-        catch (Exception ex)
-        {
-            return Fail($"Could not compute holder key thumbprint: {ex.Message}", "kb_thumbprint_error");
-        }
-
-        if (!FixedTimeEquals(actualThumbprint, expectedJwkThumbprint))
-        {
-            return Fail("Holder key does not match the token's cnf.jkt binding.", "kb_jkt_mismatch");
-        }
-
-        // The KB-JWT must be signed by that holder key.
-        try
-        {
-            var handler = new JwtSecurityTokenHandler();
-            if (!string.Equals(parsed.UnverifiedKeyBindingJwt.Header.Typ, KbTokenType, StringComparison.Ordinal))
+            holderKey = CnfClaim.Read(parsed.UnverifiedSdJwt.Payload)?.PublicKey;
+            if (holderKey == null)
             {
-                return Fail($"Key Binding JWT typ must be '{KbTokenType}'.", "invalid_kb_typ");
+                return Fail("The token's cnf claim does not contain a jwk member.", "missing_cnf_jwk");
             }
 
-            var tvp = new TokenValidationParameters
+            thumbprint = Base64UrlEncoder.Encode(holderKey.ComputeJwkThumbprint());
+
+            // The parser has already required typ to be kb+jwt.
+            if (kbJwt.Header.ContainsKey("crit"))
+            {
+                return Fail("The Key Binding JWT uses an unsupported critical header.", "kb_unsupported_crit");
+            }
+
+            new JwtSecurityTokenHandler().ValidateToken(parsed.RawKeyBindingJwt, new TokenValidationParameters
             {
                 ValidateIssuer = false,
                 ValidateAudience = false,
@@ -103,72 +100,75 @@ public sealed class SdJwtKeyBindingValidator : ISdJwtKeyBindingValidator
                 RequireSignedTokens = true,
                 ValidateIssuerSigningKey = false,
                 IssuerSigningKey = holderKey,
-                ValidAlgorithms = AllowedAlgorithms
-            };
-            handler.ValidateToken(parsed.RawKeyBindingJwt, tvp, out _);
+                ValidAlgorithms = AgentTrustCrypto.ProofAlgorithms
+            }, out _);
         }
-        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or JsonException or FormatException)
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or JsonException or FormatException or CryptographicException or NotSupportedException)
         {
-            return Fail($"Key Binding JWT signature validation failed: {ex.Message}", "kb_signature_invalid");
+            return Fail("Key Binding JWT signature validation failed.", "kb_signature_invalid");
         }
 
-        var kbPayload = parsed.UnverifiedKeyBindingJwt.Payload;
-
-        // Audience binding.
-        if (!string.IsNullOrEmpty(expectedAudience))
+        var payload = kbJwt.Payload;
+        if (!payload.TryGetValue(JwtRegisteredClaimNames.Aud, out var aud) ||
+            !string.Equals(aud as string, expectedAudience, StringComparison.Ordinal))
         {
-            var audMatched = parsed.UnverifiedKeyBindingJwt.Audiences.Contains(expectedAudience, StringComparer.Ordinal);
-            if (!audMatched)
-            {
-                return Fail("Key Binding JWT audience does not match the expected audience.", "kb_aud_mismatch");
-            }
+            return Fail("Key Binding JWT audience does not match the expected audience.", "kb_aud_mismatch");
         }
 
-        // Nonce binding.
-        if (!string.IsNullOrEmpty(expectedNonce))
+        var nonce = GetClaim(payload, JwtRegisteredClaimNames.Nonce);
+        if (string.IsNullOrEmpty(nonce))
         {
-            var nonce = kbPayload.TryGetValue("nonce", out var nonceValue) ? nonceValue?.ToString() : null;
-            if (string.IsNullOrEmpty(nonce) || !FixedTimeEquals(nonce, expectedNonce))
-            {
-                return Fail("Key Binding JWT nonce does not match the expected nonce.", "kb_nonce_mismatch");
-            }
+            return Fail("Key Binding JWT is missing the nonce claim.", "kb_missing_nonce");
         }
 
-        return Task.FromResult(ProofValidationResult.Success(ProofType, actualThumbprint));
+        if (!string.IsNullOrEmpty(expectedNonce) && !AgentTrustCrypto.FixedTimeEquals(nonce, expectedNonce))
+        {
+            return Fail("Key Binding JWT nonce does not match the expected nonce.", "kb_nonce_mismatch");
+        }
+
+        if (!long.TryParse(GetClaim(payload, JwtRegisteredClaimNames.Iat), out var issuedAt))
+        {
+            return Fail("Key Binding JWT is missing a valid iat claim.", "kb_missing_iat");
+        }
+
+        if (!ProofFreshness.IsFresh(issuedAt, _maxProofAge, _clockSkew, out var expiresAt))
+        {
+            return Fail("Key Binding JWT iat is outside the accepted freshness window.", "kb_stale");
+        }
+
+        var expectedHash = ComputeSdHash(parsed.UnverifiedSdJwt.Payload, parsed.CompactSdJwt);
+        if (expectedHash == null)
+        {
+            return Fail("The token uses an unsupported _sd_alg value.", "kb_unsupported_hash");
+        }
+
+        if (!AgentTrustCrypto.FixedTimeEquals(GetClaim(payload, SdJwtConstants.SdHashClaim), expectedHash))
+        {
+            return Fail("Key Binding JWT sd_hash does not match the presented SD-JWT.", "kb_sd_hash_mismatch");
+        }
+
+        var result = ProofValidationResult.Success(ProofType, thumbprint);
+        result.ProofId = nonce;
+        result.ProofExpiresAt = expiresAt;
+        return Task.FromResult(result);
     }
 
-    private static JsonWebKey ExtractCnfJwk(JwtSecurityToken sdJwt)
+    private static string? GetClaim(JwtPayload payload, string name)
+        => payload.TryGetValue(name, out var value) ? value?.ToString() : null;
+
+    private static string? ComputeSdHash(JwtPayload payload, string compactSdJwt)
     {
-        if (!sdJwt.Payload.TryGetValue("cnf", out var cnfValue) || cnfValue == null)
+        using HashAlgorithm? algorithm = (GetClaim(payload, SdJwtConstants.SdAlgorithmClaim) ?? SdJwtConstants.DefaultHashAlgorithm) switch
         {
-            throw new SecurityTokenException("SD-JWT has no cnf claim.");
-        }
+            "sha-256" => SHA256.Create(),
+            "sha-384" => SHA384.Create(),
+            "sha-512" => SHA512.Create(),
+            _ => null
+        };
 
-        var cnfJson = cnfValue is JsonElement element
-            ? element.GetRawText()
-            : JsonSerializer.Serialize(cnfValue);
-
-        using var doc = JsonDocument.Parse(cnfJson);
-        if (!doc.RootElement.TryGetProperty("jwk", out var jwkElement) ||
-            jwkElement.ValueKind != JsonValueKind.Object)
-        {
-            throw new SecurityTokenException("cnf claim does not contain a jwk member.");
-        }
-
-        return new JsonWebKey(jwkElement.GetRawText());
-    }
-
-    private static bool FixedTimeEquals(string? left, string? right)
-    {
-        if (left == null || right == null)
-        {
-            return false;
-        }
-
-        var leftBytes = Encoding.UTF8.GetBytes(left);
-        var rightBytes = Encoding.UTF8.GetBytes(right);
-        return leftBytes.Length == rightBytes.Length &&
-            CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
+        return algorithm == null
+            ? null
+            : Base64UrlEncoder.Encode(algorithm.ComputeHash(Encoding.ASCII.GetBytes(compactSdJwt)));
     }
 
     private static Task<ProofValidationResult> Fail(string error, string errorCode)

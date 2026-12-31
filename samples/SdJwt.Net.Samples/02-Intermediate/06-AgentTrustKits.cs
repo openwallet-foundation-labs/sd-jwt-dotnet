@@ -6,7 +6,7 @@ using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Maf;
 using SdJwt.Net.AgentTrust.Policy;
 using SdJwt.Net.Samples.Shared;
-using System.Text;
+using System.Security.Cryptography;
 
 namespace SdJwt.Net.Samples.Intermediate;
 
@@ -39,7 +39,7 @@ public static class AgentTrustKits
 
         var policyEngine = new DefaultPolicyEngine(
             new PolicyBuilder()
-                .Deny("*", "ledger", "Delete")
+                .Deny("*", "ledger*", "Delete")
                 .Allow("agent://finance-*", "ledger", "Read", c =>
                 {
                     c.MaxLifetime(TimeSpan.FromSeconds(60));
@@ -49,7 +49,7 @@ public static class AgentTrustKits
                 .Build());
 
         ConsoleHelpers.PrintSuccess("Policy engine configured");
-        Console.WriteLine("  Rule 1: Deny all Delete on ledger");
+        Console.WriteLine("  Rule 1: Deny all Delete on ledger tools");
         Console.WriteLine("  Rule 2: Allow finance agents to Read ledger");
 
         // =====================================================================
@@ -57,18 +57,24 @@ public static class AgentTrustKits
         // =====================================================================
         ConsoleHelpers.PrintStep(2, "Initialize capability issuer and MCP adapter");
 
-        var keyBytes = Encoding.UTF8.GetBytes("0123456789ABCDEF0123456789ABCDEF");
-        var signingKey = new SymmetricSecurityKey(keyBytes);
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var signingKey = new ECDsaSecurityKey(ecdsa) { KeyId = "finance-eu-1" };
         var nonceStore = new MemoryNonceStore();
-        var issuer = new CapabilityTokenIssuer(signingKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var issuer = new CapabilityTokenIssuer(signingKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
 
         var adapter = new McpTrustAdapter(
             issuer,
             policyEngine,
             "agent://finance-eu",
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            toolAudienceMapping: new Dictionary<string, string>
             {
-                ["ledger"] = "https://tools.example.com"
+                ["ledger"] = "https://tools.example.com",
+                ["ledger_delete"] = "https://tools.example.com"
+            },
+            toolActionMapping: new Dictionary<string, string>
+            {
+                ["ledger"] = "Read",
+                ["ledger_delete"] = "Delete"
             });
 
         ConsoleHelpers.PrintSuccess("MCP adapter ready");
@@ -82,7 +88,6 @@ public static class AgentTrustKits
 
         var minted = await adapter.MintForToolCallAsync(
             toolName: "ledger",
-            arguments: new Dictionary<string, object> { ["action"] = "Read" },
             context: new CapabilityContext
             {
                 CorrelationId = Guid.NewGuid().ToString("N"),
@@ -114,7 +119,7 @@ public static class AgentTrustKits
 
         var requestContext = new DefaultHttpContext();
         requestContext.Request.Path = "/ledger/entries";
-        requestContext.Request.Headers.Authorization = $"SdJwt {minted.Token}";
+        requestContext.Request.Headers.Authorization = $"Bearer {minted.Token}";
 
         await middleware.InvokeAsync(requestContext);
 
@@ -138,21 +143,20 @@ public static class AgentTrustKits
 
         var replayContext = new DefaultHttpContext();
         replayContext.Request.Path = "/ledger/entries";
-        replayContext.Request.Headers.Authorization = $"SdJwt {minted.Token}";
+        replayContext.Request.Headers.Authorization = $"Bearer {minted.Token}";
         await middleware.InvokeAsync(replayContext);
         ConsoleHelpers.PrintInfo("Replay request status", replayContext.Response.StatusCode);
-        Console.WriteLine("  (Expected 403 because replay prevention marks token-id as used)");
+        Console.WriteLine("  (Expected 401 because replay prevention marks token-id as used)");
 
         try
         {
             await adapter.MintForToolCallAsync(
-                toolName: "ledger",
-                arguments: new Dictionary<string, object> { ["action"] = "Delete" },
+                toolName: "ledger_delete",
                 context: new CapabilityContext { CorrelationId = Guid.NewGuid().ToString("N") });
 
             ConsoleHelpers.PrintError("Unexpected: delete token minted");
         }
-        catch (InvalidOperationException ex)
+        catch (AgentTrustPolicyDeniedException ex)
         {
             ConsoleHelpers.PrintSuccess("Delete action denied by policy");
             ConsoleHelpers.PrintInfo("Reason", ex.Message);

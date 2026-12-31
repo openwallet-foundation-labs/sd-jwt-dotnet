@@ -213,6 +213,7 @@ public class EnterpriseVerificationTests
             ExpectedAudience = "tool://weather",
             TrustedIssuers = new Dictionary<string, SecurityKey> { ["agent://alpha"] = DefaultKey },
             MaxTokenLifetime = TimeSpan.FromMinutes(5),
+            AllowedAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
             EnforceReplayPrevention = false
         };
 
@@ -240,6 +241,7 @@ public class EnterpriseVerificationTests
             ExpectedAudience = "tool://weather",
             TrustedIssuers = new Dictionary<string, SecurityKey> { ["agent://alpha"] = DefaultKey },
             RequireToolManifestBinding = true,
+            ExpectedToolSchemaHash = "expected-hash",
             AllowedAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
             EnforceReplayPrevention = false
         };
@@ -251,7 +253,7 @@ public class EnterpriseVerificationTests
     }
 
     [Fact]
-    public async Task VerifyAsync_WithToolIdMatch_ShouldSucceed()
+    public async Task VerifyAsync_WithOnlyTheRegistryIdMatching_IsRejected()
     {
         var (issuer, verifier) = CreatePair();
 
@@ -274,6 +276,6 @@ public class EnterpriseVerificationTests
 
         var result = await verifier.VerifyAsync(minted.Token, context);
 
-        result.IsValid.Should().BeTrue(result.Error);
+        result.ErrorCode.Should().Be("tool_mismatch");
     }
 }

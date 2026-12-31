@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
 
@@ -11,34 +9,49 @@ namespace SdJwt.Net.AgentTrust.Maf;
 public class McpTrustAdapter
 {
     private readonly CapabilityTokenIssuer _issuer;
-    private readonly IPolicyEngine _policyEngine;
-    private readonly ILogger<McpTrustAdapter> _logger;
+    private readonly PolicyEnforcedMinter _minter;
     private readonly string _agentId;
     private readonly IReadOnlyDictionary<string, string> _toolAudienceMapping;
+    private readonly IReadOnlyDictionary<string, string> _toolActionMapping;
 
     /// <summary>
     /// Initializes a new adapter.
     /// </summary>
+    /// <param name="issuer">Token issuer.</param>
+    /// <param name="policyEngine">Policy engine.</param>
+    /// <param name="agentId">Issuer agent identifier.</param>
+    /// <param name="toolAudienceMapping">Audience by tool name.</param>
+    /// <param name="toolActionMapping">Action each tool performs, by tool name.</param>
+    /// <param name="receiptWriter">Optional writer that records every decision.</param>
     public McpTrustAdapter(
         CapabilityTokenIssuer issuer,
         IPolicyEngine policyEngine,
         string agentId,
         IReadOnlyDictionary<string, string> toolAudienceMapping,
-        ILogger<McpTrustAdapter>? logger = null)
+        IReadOnlyDictionary<string, string> toolActionMapping,
+        IReceiptWriter? receiptWriter = null)
     {
-        _issuer = issuer;
-        _policyEngine = policyEngine;
+        _issuer = issuer ?? throw new ArgumentNullException(nameof(issuer));
+        _minter = new PolicyEnforcedMinter(policyEngine, receiptWriter);
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         _agentId = agentId;
-        _toolAudienceMapping = toolAudienceMapping;
-        _logger = logger ?? NullLogger<McpTrustAdapter>.Instance;
+        _toolAudienceMapping = toolAudienceMapping ?? throw new ArgumentNullException(nameof(toolAudienceMapping));
+        _toolActionMapping = toolActionMapping ?? throw new ArgumentNullException(nameof(toolActionMapping));
     }
 
     /// <summary>
-    /// Mints a capability token for a tool call.
+    /// Mints a capability token for a tool call. The action comes from the mapping, never from the arguments,
+    /// because a model writes those.
     /// </summary>
-    public async Task<CapabilityTokenResult> MintForToolCallAsync(
+    /// <param name="toolName">Tool name.</param>
+    /// <param name="context">Correlation context.</param>
+    /// <param name="requestBinding">Optional binding. See <see cref="RequestBinding.ForMcpToolCall"/>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The minted token.</returns>
+    /// <exception cref="AgentTrustPolicyDeniedException">The policy does not permit the call.</exception>
+    /// <exception cref="InvalidOperationException">The tool has no audience or action.</exception>
+    public Task<CapabilityTokenResult> MintForToolCallAsync(
         string toolName,
-        IDictionary<string, object>? arguments,
         CapabilityContext context,
         RequestBinding? requestBinding = null,
         CancellationToken cancellationToken = default)
@@ -48,40 +61,23 @@ public class McpTrustAdapter
             throw new InvalidOperationException($"No audience mapping found for tool '{toolName}'.");
         }
 
-        var action = arguments?.TryGetValue("action", out var actionObj) == true
-            ? actionObj?.ToString() ?? "Invoke"
-            : "Read";
-
-        var policy = await _policyEngine.EvaluateAsync(new PolicyRequest
+        if (!_toolActionMapping.TryGetValue(toolName, out var action))
         {
-            AgentId = _agentId,
-            Tool = toolName,
-            Action = action,
-            Context = context
-        }, cancellationToken);
-
-        if (!policy.IsPermitted)
-        {
-            throw new InvalidOperationException(policy.DenialReason ?? "Policy denied request.");
+            throw new InvalidOperationException($"No action mapping found for tool '{toolName}'.");
         }
 
-        var result = _issuer.Mint(new CapabilityTokenOptions
-        {
-            Issuer = _agentId,
-            Audience = audience,
-            Capability = new CapabilityClaim
+        return _minter.MintAsync(
+            _issuer,
+            new CapabilityTokenOptions
             {
-                Tool = toolName,
-                Action = action,
-                Limits = policy.Constraints?.Limits
+                Issuer = _agentId,
+                Audience = audience,
+                Capability = new CapabilityClaim { Tool = toolName, Action = action },
+                Context = context,
+                Lifetime = TimeSpan.FromSeconds(60),
+                RequestBinding = requestBinding
             },
-            Context = context,
-            Lifetime = policy.Constraints?.MaxTokenLifetime ?? TimeSpan.FromSeconds(60),
-            DisclosableClaims = policy.Constraints?.RequiredDisclosures,
-            RequestBinding = requestBinding
-        });
-
-        _logger.LogDebug("Minted MCP capability token for tool {ToolName}", toolName);
-        return result;
+            configureRequest: null,
+            cancellationToken);
     }
 }

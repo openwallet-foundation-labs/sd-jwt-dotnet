@@ -38,7 +38,8 @@ public record CapabilityVerificationOptions
     public TimeSpan MaxTokenLifetime { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Allowed signing algorithms. Null or empty means all algorithms accepted.
+    /// Allowed signing algorithms. Null or empty means the ES256/384/512 and PS256/384/512 defaults.
+    /// A symmetric algorithm is accepted only when it is listed here.
     /// </summary>
     public IReadOnlyList<string>? AllowedAlgorithms
     {

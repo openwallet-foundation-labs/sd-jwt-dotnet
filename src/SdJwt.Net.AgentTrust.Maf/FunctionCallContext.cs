@@ -16,9 +16,18 @@ public class FunctionCallContext
     }
 
     /// <summary>
-    /// Action name.
+    /// Action the call performs. Do not take it from the model. <see cref="AgentTrustMiddlewareOptions.ToolActionMapping"/>
+    /// overrides it.
     /// </summary>
     public required string ActionName
+    {
+        get; init;
+    }
+
+    /// <summary>
+    /// Optional resource the token is limited to.
+    /// </summary>
+    public string? Resource
     {
         get; init;
     }
@@ -48,6 +57,14 @@ public class FunctionCallContext
     /// Optional request binding to bind the token to this specific invocation.
     /// </summary>
     public RequestBinding? RequestBinding
+    {
+        get; init;
+    }
+
+    /// <summary>
+    /// Cancels policy evaluation and minting.
+    /// </summary>
+    public CancellationToken CancellationToken
     {
         get; init;
     }

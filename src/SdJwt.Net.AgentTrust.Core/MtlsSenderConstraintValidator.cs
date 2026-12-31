@@ -1,7 +1,4 @@
-using Microsoft.IdentityModel.Tokens;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 
 namespace SdJwt.Net.AgentTrust.Core;
 
@@ -31,7 +28,7 @@ public sealed class MtlsSenderConstraintValidator : IMtlsSenderConstraintValidat
         }
 
         var actualThumbprint = ComputeCertificateThumbprint(clientCertificate);
-        if (!FixedTimeEquals(actualThumbprint, expectedThumbprint))
+        if (!AgentTrustCrypto.FixedTimeEquals(actualThumbprint, expectedThumbprint))
         {
             return Fail("Client certificate thumbprint does not match the token's cnf binding.", "mtls_thumbprint_mismatch");
         }
@@ -49,22 +46,7 @@ public sealed class MtlsSenderConstraintValidator : IMtlsSenderConstraintValidat
             throw new ArgumentNullException(nameof(certificate));
         }
 
-        using var sha256 = SHA256.Create();
-        var hash = sha256.ComputeHash(certificate.RawData);
-        return Base64UrlEncoder.Encode(hash);
-    }
-
-    private static bool FixedTimeEquals(string? left, string? right)
-    {
-        if (left == null || right == null)
-        {
-            return false;
-        }
-
-        var leftBytes = Encoding.UTF8.GetBytes(left);
-        var rightBytes = Encoding.UTF8.GetBytes(right);
-        return leftBytes.Length == rightBytes.Length &&
-            CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
+        return AgentTrustCrypto.Sha256Base64Url(certificate.RawData);
     }
 
     private static Task<ProofValidationResult> Fail(string error, string errorCode)

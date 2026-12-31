@@ -1,14 +1,15 @@
 using Microsoft.IdentityModel.Tokens;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 
 namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
-/// In-memory key custody for dev/test.
+/// In-memory key custody for development and tests. It creates an ES256 key for each agent on first use.
 /// </summary>
 public class InMemoryKeyCustodyProvider : IKeyCustodyProvider
 {
-    private readonly Dictionary<string, (SecurityKey Key, string Algorithm)> _keys = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (SecurityKey Key, string Algorithm)> _keys = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes provider.
@@ -22,6 +23,11 @@ public class InMemoryKeyCustodyProvider : IKeyCustodyProvider
     /// </summary>
     public InMemoryKeyCustodyProvider(IReadOnlyDictionary<string, (SecurityKey Key, string Algorithm)> keys)
     {
+        if (keys == null)
+        {
+            throw new ArgumentNullException(nameof(keys));
+        }
+
         foreach (var item in keys)
         {
             _keys[item.Key] = item.Value;
@@ -30,41 +36,38 @@ public class InMemoryKeyCustodyProvider : IKeyCustodyProvider
 
     /// <inheritdoc/>
     public Task<SecurityKey> GetSigningKeyAsync(string agentId, CancellationToken cancellationToken = default)
+        => Task.FromResult(GetOrCreate(agentId).Key);
+
+    /// <inheritdoc/>
+    public Task<string> GetSigningAlgorithmAsync(string agentId, CancellationToken cancellationToken = default)
+        => Task.FromResult(GetOrCreate(agentId).Algorithm);
+
+    /// <inheritdoc/>
+    public Task RotateKeyAsync(string agentId, CancellationToken cancellationToken = default)
+    {
+        RequireAgentId(agentId);
+        _keys[agentId] = CreateKey();
+        return Task.CompletedTask;
+    }
+
+    private (SecurityKey Key, string Algorithm) GetOrCreate(string agentId)
+    {
+        RequireAgentId(agentId);
+        return _keys.GetOrAdd(agentId, _ => CreateKey());
+    }
+
+    private static void RequireAgentId(string agentId)
     {
         if (string.IsNullOrWhiteSpace(agentId))
         {
             throw new ArgumentException("Agent id is required.", nameof(agentId));
         }
-
-        if (!_keys.TryGetValue(agentId, out var material))
-        {
-            var random = new byte[32];
-            RandomNumberGenerator.Fill(random);
-            material = (new SymmetricSecurityKey(random), SecurityAlgorithms.HmacSha256);
-            _keys[agentId] = material;
-        }
-
-        return Task.FromResult(material.Key);
     }
 
-    /// <inheritdoc/>
-    public Task<string> GetSigningAlgorithmAsync(string agentId, CancellationToken cancellationToken = default)
+    private static (SecurityKey Key, string Algorithm) CreateKey()
     {
-        if (!_keys.TryGetValue(agentId, out var material))
-        {
-            return Task.FromResult(SecurityAlgorithms.HmacSha256);
-        }
-
-        return Task.FromResult(material.Algorithm);
-    }
-
-    /// <inheritdoc/>
-    public Task RotateKeyAsync(string agentId, CancellationToken cancellationToken = default)
-    {
-        var random = new byte[32];
-        RandomNumberGenerator.Fill(random);
-        _keys[agentId] = (new SymmetricSecurityKey(random), SecurityAlgorithms.HmacSha256);
-        return Task.CompletedTask;
+        var key = new ECDsaSecurityKey(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        key.KeyId = Base64UrlEncoder.Encode(key.ComputeJwkThumbprint());
+        return (key, SecurityAlgorithms.EcdsaSha256);
     }
 }
-

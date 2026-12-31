@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using SdJwt.Net.AgentTrust.Core;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -8,19 +9,41 @@ using System.Text.Json.Serialization;
 namespace SdJwt.Net.AgentTrust.Policy.Opa;
 
 /// <summary>
-/// Policy engine that delegates evaluation to an Open Policy Agent (OPA) server via HTTP.
+/// Policy engine that delegates evaluation to an Open Policy Agent (OPA) server via HTTP. Only an explicit
+/// permit from OPA permits the request. An error, an undefined result, or an answer that cannot be read
+/// completely denies it.
 /// </summary>
 public class OpaHttpPolicyEngine : IPolicyEngine
 {
-    private readonly HttpClient _httpClient;
-    private readonly OpaOptions _options;
-    private readonly ILogger<OpaHttpPolicyEngine> _logger;
+    /// <summary>
+    /// Name of the HTTP client this engine requests from the factory.
+    /// </summary>
+    public const string HttpClientName = "AgentTrustOpa";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private const int MaxResponseBytes = 1024 * 1024;
+
+    // The adapters report this code as a temporary failure (HTTP 503), not as a refusal.
+    private const string EngineErrorCode = "policy_engine_error";
+
+    private static readonly JsonSerializerOptions RequestOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
+
+    // A misspelled constraint must not be dropped, because the permit would then be wider than intended.
+    private static readonly JsonSerializerOptions StrictOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    private static readonly string[] KnownMembers =
+        ["allow", "denialReason", "denialCode", "constraints", "obligations", "policyId", "policyVersion"];
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly OpaOptions _options;
+    private readonly ILogger<OpaHttpPolicyEngine> _logger;
 
     /// <summary>
     /// Initializes a new OPA policy engine.
@@ -33,126 +56,111 @@ public class OpaHttpPolicyEngine : IPolicyEngine
         IOptions<OpaOptions> options,
         ILogger<OpaHttpPolicyEngine>? logger = null)
     {
-        if (httpClientFactory == null)
-        {
-            throw new ArgumentNullException(nameof(httpClientFactory));
-        }
-
-        _httpClient = httpClientFactory.CreateClient("AgentTrustOpa");
+        _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? NullLogger<OpaHttpPolicyEngine>.Instance;
-        _httpClient.Timeout = _options.Timeout;
     }
 
     /// <inheritdoc/>
     public async Task<PolicyDecision> EvaluateAsync(PolicyRequest request, CancellationToken cancellationToken = default)
     {
-        if (request == null)
-        {
-            throw new ArgumentNullException(nameof(request));
-        }
-
-        var input = new OpaInput
-        {
-            AgentId = request.AgentId,
-            Tool = request.Tool,
-            Action = request.Action,
-            Resource = request.Resource,
-            DelegationDepth = request.DelegationChain?.Depth,
-            DelegationMaxDepth = request.DelegationChain?.MaxDepth,
-            TenantId = request.Context?.TenantId
-        };
+        ArgumentNullException.ThrowIfNull(request);
 
         try
         {
-            var url = $"{_options.BaseUrl.TrimEnd('/')}{_options.PolicyPath}";
-            var response = await _httpClient.PostAsJsonAsync(
-                url,
-                new OpaRequest { Input = input },
-                JsonOptions,
-                cancellationToken);
+            using var client = _httpClientFactory.CreateClient(HttpClientName);
+            client.Timeout = _options.Timeout;
+            client.MaxResponseContentBufferSize = MaxResponseBytes;
 
-            if (!response.IsSuccessStatusCode)
+            using var response = await client.PostAsJsonAsync(
+                $"{_options.BaseUrl.TrimEnd('/')}{_options.PolicyPath}",
+                new
+                {
+                    Input = CreateInput(request)
+                },
+                RequestOptions,
+                cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(body);
+            return ReadDecision(document.RootElement);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "OPA could not evaluate the policy for tool {Tool}, action {Action}.", request.Tool, request.Action);
+            return PolicyDecision.Deny("The policy could not be evaluated.", EngineErrorCode);
+        }
+    }
+
+    private static object CreateInput(PolicyRequest request) => new
+    {
+        request.AgentId,
+        request.UserId,
+        TenantId = request.TenantId ?? request.Context?.TenantId,
+        request.Tool,
+        request.ToolId,
+        request.Action,
+        request.Resource,
+        request.DataClassification,
+        request.Context?.CorrelationId,
+        request.Context?.WorkflowId,
+        request.Context?.StepId,
+        DelegatedBy = request.DelegationChain?.DelegatedBy,
+        RootIssuer = request.DelegationChain?.RootIssuer,
+        DelegationDepth = request.DelegationChain?.Depth,
+        DelegationMaxDepth = request.DelegationChain?.MaxDepth,
+        request.RequestBinding,
+        request.Approval,
+        Attributes = request.Attributes is { Count: > 0 } ? request.Attributes : null
+    };
+
+    private static PolicyDecision ReadDecision(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("result", out var result))
+        {
+            // OPA answers 200 without a result when the rule is undefined or the path is wrong.
+            return PolicyDecision.Deny("The OPA policy has no decision for this request.", "opa_undefined");
+        }
+
+        PolicyDecision decision;
+        if (result.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            decision = result.GetBoolean() ? PolicyDecision.Permit() : Denied(null, null);
+        }
+        else if (result.ValueKind == JsonValueKind.Object &&
+            result.TryGetProperty("allow", out var allow) &&
+            allow.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            if (allow.GetBoolean() && result.EnumerateObject().FirstOrDefault(m => !KnownMembers.Contains(m.Name)) is
+                {
+                    Value.ValueKind: not JsonValueKind.Undefined
+                } unknown)
             {
-                _logger.LogWarning("OPA returned {StatusCode} for {AgentId}/{Tool}/{Action}",
-                    response.StatusCode, request.AgentId, request.Tool, request.Action);
-
-                return _options.DenyOnError
-                    ? PolicyDecision.Deny("OPA returned error.", "opa_error")
-                    : PolicyDecision.Permit();
+                throw new JsonException($"The OPA permit has an unknown member '{unknown.Name}'.");
             }
 
-            var result = await response.Content.ReadFromJsonAsync<OpaResponse>(JsonOptions, cancellationToken);
-
-            if (result?.Result?.Allow == true)
-            {
-                return PolicyDecision.Permit(result.Result.Constraints);
-            }
-
-            return PolicyDecision.Deny(
-                result?.Result?.DenialReason ?? "Policy denied by OPA.",
-                "opa_denied");
+            decision = allow.GetBoolean()
+                ? PolicyDecision.Permit(ReadMember<PolicyConstraints>(result, "constraints"))
+                : Denied(ReadMember<string>(result, "denialReason"), ReadMember<string>(result, "denialCode"));
+            decision.Obligations = ReadMember<PolicyObligation[]>(result, "obligations") ?? [];
+            decision.PolicyId = ReadMember<string>(result, "policyId");
+            decision.PolicyVersion = ReadMember<string>(result, "policyVersion");
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        else
         {
-            _logger.LogError(ex, "Failed to evaluate policy via OPA for {AgentId}/{Tool}/{Action}",
-                request.AgentId, request.Tool, request.Action);
-
-            return _options.DenyOnError
-                ? PolicyDecision.Deny($"OPA unreachable: {ex.Message}", "opa_unreachable")
-                : PolicyDecision.Permit();
+            throw new JsonException("The OPA result is neither a boolean nor an object with a boolean 'allow' member.");
         }
+
+        // Present only when OPA decision logging is on.
+        decision.DecisionId = ReadMember<string>(root, "decision_id");
+        return decision;
     }
 
-    private sealed class OpaRequest
-    {
-        public OpaInput Input { get; set; } = new();
-    }
+    private static PolicyDecision Denied(string? reason, string? code)
+        => PolicyDecision.Deny(reason ?? "Policy denied by OPA.", code ?? "opa_denied");
 
-    private sealed class OpaInput
-    {
-        public string AgentId { get; set; } = string.Empty;
-        public string Tool { get; set; } = string.Empty;
-        public string Action { get; set; } = string.Empty;
-        public string? Resource
-        {
-            get; set;
-        }
-        public int? DelegationDepth
-        {
-            get; set;
-        }
-        public int? DelegationMaxDepth
-        {
-            get; set;
-        }
-        public string? TenantId
-        {
-            get; set;
-        }
-    }
-
-    private sealed class OpaResponse
-    {
-        public OpaResult? Result
-        {
-            get; set;
-        }
-    }
-
-    private sealed class OpaResult
-    {
-        public bool Allow
-        {
-            get; set;
-        }
-        public string? DenialReason
-        {
-            get; set;
-        }
-        public PolicyConstraints? Constraints
-        {
-            get; set;
-        }
-    }
+    private static T? ReadMember<T>(JsonElement element, string name)
+        where T : class
+        => element.TryGetProperty(name, out var member) ? member.Deserialize<T>(StrictOptions) : null;
 }

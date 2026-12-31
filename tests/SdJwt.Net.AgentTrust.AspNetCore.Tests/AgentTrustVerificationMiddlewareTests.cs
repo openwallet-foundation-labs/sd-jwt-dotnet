@@ -5,15 +5,14 @@ using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.AspNetCore;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
-using System.Text;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace SdJwt.Net.AgentTrust.AspNetCore.Tests;
 
 public class AgentTrustVerificationMiddlewareTests
 {
-    private static readonly SymmetricSecurityKey SharedKey =
-        new(Encoding.UTF8.GetBytes("0123456789ABCDEF0123456789ABCDEF"));
+    private static readonly ECDsaSecurityKey SharedKey = new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
 
     private static CapabilityTokenResult MintToken(
         string issuer = "agent://alpha",
@@ -23,7 +22,7 @@ public class AgentTrustVerificationMiddlewareTests
         TimeSpan? lifetime = null)
     {
         var nonceStore = new MemoryNonceStore();
-        var tokenIssuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var tokenIssuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
         var opts = new CapabilityTokenOptions
         {
             Issuer = issuer,
@@ -69,7 +68,7 @@ public class AgentTrustVerificationMiddlewareTests
         var verifier = new CapabilityTokenVerifier(nonceStore);
 
         // Re-mint using shared nonceStore
-        var issuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var issuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
         var token = issuer.Mint(new CapabilityTokenOptions
         {
             Issuer = "agent://alpha",
@@ -91,7 +90,7 @@ public class AgentTrustVerificationMiddlewareTests
             {
                 Audience = "tool://weather",
                 TrustedIssuers = new Dictionary<string, SecurityKey> { ["agent://alpha"] = SharedKey },
-                AllowedAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+                AllowedAlgorithms = new[] { SecurityAlgorithms.EcdsaSha256 }
             }));
 
         await middleware.InvokeAsync(context);
@@ -117,31 +116,7 @@ public class AgentTrustVerificationMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeAsync_WithWrongScheme_ShouldReturn401()
-    {
-        var nonceStore = new MemoryNonceStore();
-        var tokenIssuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.HmacSha256, nonceStore);
-        var token = tokenIssuer.Mint(new CapabilityTokenOptions
-        {
-            Issuer = "agent://alpha",
-            Audience = "tool://weather",
-            Capability = new CapabilityClaim { Tool = "Weather", Action = "Read" },
-            Context = new CapabilityContext { CorrelationId = "corr-wrong-scheme" }
-        }).Token;
-
-        var verifier = new CapabilityTokenVerifier(nonceStore);
-        var middleware = CreateMiddleware(verifier);
-
-        var context = new DefaultHttpContext();
-        context.Request.Headers.Authorization = $"Basic {token}";
-
-        await middleware.InvokeAsync(context);
-
-        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-    }
-
-    [Fact]
-    public async Task InvokeAsync_WithInvalidToken_ShouldReturn403()
+    public async Task InvokeAsync_WithInvalidToken_ShouldReturn401()
     {
         var nonceStore = new MemoryNonceStore();
         var verifier = new CapabilityTokenVerifier(nonceStore);
@@ -152,14 +127,14 @@ public class AgentTrustVerificationMiddlewareTests
 
         await middleware.InvokeAsync(context);
 
-        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
     }
 
     [Fact]
     public async Task InvokeAsync_WithPolicyDenied_ShouldReturn403()
     {
         var nonceStore = new MemoryNonceStore();
-        var tokenIssuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var tokenIssuer = new CapabilityTokenIssuer(SharedKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
         var token = tokenIssuer.Mint(new CapabilityTokenOptions
         {
             Issuer = "agent://alpha",
@@ -180,7 +155,7 @@ public class AgentTrustVerificationMiddlewareTests
             }));
 
         var context = new DefaultHttpContext();
-        context.Request.Headers.Authorization = $"SdJwt {token}";
+        context.Request.Headers.Authorization = $"Bearer {token}";
 
         await middleware.InvokeAsync(context);
 

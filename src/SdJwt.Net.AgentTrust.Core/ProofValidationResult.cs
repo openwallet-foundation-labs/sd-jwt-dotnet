@@ -46,6 +46,23 @@ public record ProofValidationResult
     }
 
     /// <summary>
+    /// Identifier of this proof, unique for the key that signed it. The verifier records it so the
+    /// proof is accepted once. Null when the proof type cannot be replayed.
+    /// </summary>
+    public string? ProofId
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// When the proof stops being accepted. A replay record is kept until then.
+    /// </summary>
+    public DateTimeOffset? ProofExpiresAt
+    {
+        get; set;
+    }
+
+    /// <summary>
     /// Creates a successful proof validation result.
     /// </summary>
     public static ProofValidationResult Success(string proofType, string? jwkThumbprint = null)

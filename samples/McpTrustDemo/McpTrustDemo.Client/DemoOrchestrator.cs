@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.AgentTrust.A2A;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Mcp;
 using SdJwt.Net.AgentTrust.Policy;
@@ -103,7 +104,8 @@ public class DemoOrchestrator
                 {
                     [toolName] = "https://mcp-tools.enterprise.local"
                 },
-                DefaultTokenLifetime = TimeSpan.FromSeconds(60)
+                DefaultTokenLifetime = TimeSpan.FromSeconds(30),
+                BindArguments = true
             });
 
         var toolCall = new McpToolCall
@@ -139,7 +141,7 @@ public class DemoOrchestrator
         // Call the MCP tool server with the minted token
         var client = _httpClientFactory.CreateClient("McpToolServer");
         var request = new HttpRequestMessage(HttpMethod.Post, $"/tools/{toolName}");
-        request.Headers.Add("Authorization", $"Bearer {mintResult.Token}");
+        request.Headers.Add("X-Agent-Trust-Token", mintResult.Token);
         request.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
 
         var response = await client.SendAsync(request);
@@ -148,7 +150,7 @@ public class DemoOrchestrator
         if (response.IsSuccessStatusCode)
         {
             Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine($"  SUCCESS (HTTP {(int)response.StatusCode})"); ;
+            Console.WriteLine($"  SUCCESS (HTTP {(int)response.StatusCode})");
             Console.ResetColor();
 
             var formatted = FormatJson(body);
@@ -186,7 +188,8 @@ public class DemoOrchestrator
                 ToolAudienceMapping = new Dictionary<string, string>
                 {
                     ["sql_query"] = "https://mcp-tools.enterprise.local"
-                }
+                },
+                BindArguments = true
             });
 
         var toolCall = new McpToolCall
@@ -213,7 +216,7 @@ public class DemoOrchestrator
         // First use - should succeed
         var client = _httpClientFactory.CreateClient("McpToolServer");
         var request1 = new HttpRequestMessage(HttpMethod.Post, "/tools/sql_query");
-        request1.Headers.Add("Authorization", $"Bearer {mintResult.Token}");
+        request1.Headers.Add("X-Agent-Trust-Token", mintResult.Token);
         request1.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
 
         var response1 = await client.SendAsync(request1);
@@ -223,7 +226,7 @@ public class DemoOrchestrator
 
         // Second use (replay) - should be rejected
         var request2 = new HttpRequestMessage(HttpMethod.Post, "/tools/sql_query");
-        request2.Headers.Add("Authorization", $"Bearer {mintResult.Token}");
+        request2.Headers.Add("X-Agent-Trust-Token", mintResult.Token);
         request2.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
 
         var response2 = await client.SendAsync(request2);
@@ -239,44 +242,53 @@ public class DemoOrchestrator
     private async Task RunDelegationScenario()
     {
         Console.WriteLine("--- 8. Agent-to-Agent Delegation (A2A) ---");
-        Console.WriteLine("  Orchestrator agent delegates scoped capability to worker agent.");
+        Console.WriteLine("  The orchestrator grants the data analyst read access to customer data.");
+        Console.WriteLine("  The data analyst delegates a narrower part of it to one tool call.");
         Console.WriteLine();
 
-        // Orchestrator mints a token for itself
-        var orchestratorIssuer = new CapabilityTokenIssuer(
-            _signingKey, SecurityAlgorithms.HmacSha256, _nonceStore);
+        const string orchestratorId = "agent://orchestrator";
+        const string analystId = "agent://data-analyst";
+        const string toolServer = "https://mcp-tools.enterprise.local";
+        var issuer = new CapabilityTokenIssuer(_signingKey, SecurityAlgorithms.HmacSha256, _nonceStore);
 
-        // Orchestrator delegates a read-only subset to data-analyst
-        var delegationIssuer = new SdJwt.Net.AgentTrust.A2A.A2ADelegationIssuer(
-            orchestratorIssuer, _policyEngine);
+        // The orchestrator addresses its grant to the data analyst.
+        var grant = issuer.Mint(new CapabilityTokenOptions
+        {
+            Issuer = orchestratorId,
+            Audience = analystId,
+            Capability = new CapabilityClaim { Tool = "sql_query", Action = "Read", Resource = "customers/*" },
+            Context = new CapabilityContext
+            {
+                CorrelationId = Guid.NewGuid().ToString("N"),
+                WorkflowId = "demo-delegation-workflow",
+                TenantId = "tenant-acme"
+            }
+        });
+
+        // The data analyst cannot delegate more than the grant contains.
+        var delegationIssuer = new A2ADelegationIssuer(
+            issuer, _policyEngine, new DelegationChainValidator(new CapabilityTokenVerifier(_nonceStore), 1));
 
         try
         {
-            var delegationResult = await delegationIssuer.DelegateAsync(
-                new SdJwt.Net.AgentTrust.A2A.A2ADelegationOptions
+            var delegationResult = await delegationIssuer.DelegateAsync(new A2ADelegationOptions
+            {
+                ParentTokens = [grant.Token],
+                TrustedIssuers = new Dictionary<string, SecurityKey> { [orchestratorId] = _signingKey },
+                AllowedAlgorithms = [SecurityAlgorithms.HmacSha256],
+                Issuer = analystId,
+                Audience = toolServer,
+                Capability = new CapabilityClaim { Tool = "sql_query", Action = "Read", Resource = "customers/emea" },
+                Context = new CapabilityContext
                 {
-                    Issuer = "agent://orchestrator",
-                    Audience = "https://mcp-tools.enterprise.local",
-                    Capability = new CapabilityClaim
-                    {
-                        Tool = "sql_query",
-                        Action = "Read",
-                        Resource = "customers/*"
-                    },
-                    Context = new CapabilityContext
-                    {
-                        CorrelationId = Guid.NewGuid().ToString("N"),
-                        WorkflowId = "demo-delegation-workflow",
-                        TenantId = "tenant-acme"
-                    },
-                    Lifetime = TimeSpan.FromSeconds(30),
-                    Delegation = new SdJwt.Net.AgentTrust.Policy.DelegationChain
-                    {
-                        DelegatedBy = "agent://orchestrator",
-                        Depth = 0,
-                        MaxDepth = 2
-                    }
-                });
+                    CorrelationId = Guid.NewGuid().ToString("N"),
+                    WorkflowId = "demo-delegation-workflow",
+                    TenantId = "tenant-acme"
+                },
+                Lifetime = TimeSpan.FromSeconds(30),
+                RequestBinding = RequestBinding.ForMcpToolCall(
+                    toolServer, "sql_query", new Dictionary<string, object> { ["region"] = "emea" })
+            });
 
             Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine($"  Delegation token minted: {delegationResult.TokenId}");
@@ -286,8 +298,9 @@ public class DemoOrchestrator
             // Use delegated token to call the server
             var client = _httpClientFactory.CreateClient("McpToolServer");
             var request = new HttpRequestMessage(HttpMethod.Post, "/tools/sql_query");
-            request.Headers.Add("Authorization", $"Bearer {delegationResult.Token}");
-            request.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            request.Headers.Add("X-Agent-Trust-Token", delegationResult.Token);
+            request.Headers.Add("X-Agent-Trust-Parents", grant.Token);
+            request.Content = new StringContent("""{"region":"emea"}""", System.Text.Encoding.UTF8, "application/json");
 
             var response = await client.SendAsync(request);
             var body = await response.Content.ReadAsStringAsync();

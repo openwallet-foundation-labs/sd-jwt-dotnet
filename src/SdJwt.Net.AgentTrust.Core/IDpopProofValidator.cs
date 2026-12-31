@@ -13,13 +13,18 @@ public interface IDpopProofValidator
     /// <param name="httpMethod">Actual HTTP method (htm).</param>
     /// <param name="httpUri">Actual HTTP URI (htu).</param>
     /// <param name="accessTokenHash">Optional SHA-256 hash of the access token (ath).</param>
+    /// <param name="expectedNonce">Nonce the server supplied, when it supplied one.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Proof validation result.</returns>
+    /// <returns>
+    /// Proof validation result. A success sets <see cref="ProofValidationResult.ProofId"/> and
+    /// <see cref="ProofValidationResult.ProofExpiresAt"/>; the caller must reject a proof it has already accepted.
+    /// </returns>
     Task<ProofValidationResult> ValidateAsync(
         string dpopProof,
         string expectedJwkThumbprint,
         string httpMethod,
         string httpUri,
         string? accessTokenHash = null,
+        string? expectedNonce = null,
         CancellationToken cancellationToken = default);
 }

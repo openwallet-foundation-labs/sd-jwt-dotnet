@@ -109,6 +109,7 @@ public class HybridStatusChecker : IDisposable
     /// <param name="token">Optional raw token for introspection.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The hybrid status check result.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled. No fallback is tried.</exception>
     public async Task<HybridStatusResult> CheckStatusAsync(
         StatusClaim statusClaim,
         Func<string, Task<SecurityKey>> issuerKeyProvider,
@@ -165,7 +166,9 @@ public class HybridStatusChecker : IDisposable
         var result = await _statusListVerifier!.CheckStatusAsync(
             statusClaim,
             issuerKeyProvider,
-            _options.StatusListOptions);
+            _options.StatusListOptions,
+            null,
+            cancellationToken);
 
         return HybridStatusResult.FromStatusListResult(result);
     }
@@ -211,6 +214,8 @@ public class HybridStatusChecker : IDisposable
         }
         catch (Exception ex)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             _logger.LogWarning(ex, "Status List check failed, attempting fallback to introspection");
 
             if (!_options.FallbackOnError)
@@ -247,6 +252,8 @@ public class HybridStatusChecker : IDisposable
         }
         catch (Exception ex)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             _logger.LogWarning(ex, "Introspection check failed, attempting fallback to Status List");
 
             if (!_options.FallbackOnError)
@@ -263,7 +270,9 @@ public class HybridStatusChecker : IDisposable
             var statusListResult = await _statusListVerifier.CheckStatusAsync(
                 statusClaim,
                 issuerKeyProvider,
-                _options.StatusListOptions);
+                _options.StatusListOptions,
+                null,
+                cancellationToken);
 
             return HybridStatusResult.FromStatusListResult(
                 statusListResult,
@@ -281,6 +290,9 @@ public class HybridStatusChecker : IDisposable
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(_options.ParallelTimeout);
 
+        // Read the token now: a check can still be running after this method returns and disposes the source
+        var timeoutToken = cts.Token;
+
         var tasks = new List<Task<HybridStatusResult>>();
 
         if (_statusListVerifier != null)
@@ -290,9 +302,11 @@ public class HybridStatusChecker : IDisposable
                 var result = await _statusListVerifier.CheckStatusAsync(
                     statusClaim,
                     issuerKeyProvider,
-                    _options.StatusListOptions);
+                    _options.StatusListOptions,
+                    null,
+                    timeoutToken);
                 return HybridStatusResult.FromStatusListResult(result);
-            }, cts.Token));
+            }, timeoutToken));
         }
 
         if (_introspectionClient != null && !string.IsNullOrEmpty(token))
@@ -301,9 +315,9 @@ public class HybridStatusChecker : IDisposable
             {
                 var result = await _introspectionClient.IntrospectAsync(
                     token,
-                    cancellationToken: cts.Token);
+                    cancellationToken: timeoutToken);
                 return HybridStatusResult.FromIntrospectionResult(result);
-            }, cts.Token));
+            }, timeoutToken));
         }
 
         // Return the first completed check that did not fail. A successful check that
@@ -322,6 +336,8 @@ public class HybridStatusChecker : IDisposable
             }
             catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 lastError = ex;
                 _logger.LogDebug(ex, "Parallel check task failed");
             }

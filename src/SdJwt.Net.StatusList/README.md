@@ -82,6 +82,13 @@ else
 }
 ```
 
+To cancel a check, pass a `CancellationToken` as the fifth argument. It cancels the HTTP request, the response body read, and the delay between retries. Cancellation throws `OperationCanceledException`, even when `FailOnStatusCheckError` is `false`. An HTTP timeout is not cancellation and follows the retry policy.
+
+```csharp
+var statusResult = await statusVerifier.CheckStatusAsync(
+    statusClaim, issuerKeyProvider, options, credentialIssuer, cancellationToken);
+```
+
 ### Use X.509 Certificates (HAIP)
 
 ```csharp

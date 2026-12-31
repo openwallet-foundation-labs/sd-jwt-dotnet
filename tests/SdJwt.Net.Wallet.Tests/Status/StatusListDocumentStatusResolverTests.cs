@@ -97,6 +97,42 @@ public class StatusListDocumentStatusResolverTests
     }
 
     [Fact]
+    public async Task ResolveStatusAsync_CancelledDuringRequest_ThrowsOperationCanceled()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var handler = new HangingHandler();
+        using var httpClient = new HttpClient(handler);
+        using var resolver = new StatusListDocumentStatusResolver(_ => throw new NotSupportedException(), httpClient);
+
+        // Act
+        var resolution = resolver.ResolveStatusAsync(CreateCredentialWithStatus(), cts.Token);
+        await handler.Started.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+        var act = () => resolution.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        var exception = (await act.Should().ThrowAsync<OperationCanceledException>()).Which;
+        exception.CancellationToken.Should().Be(cts.Token);
+    }
+
+    [Fact]
+    public async Task ResolveStatusAsync_WithFailedCheckAndActiveToken_ReturnsReserved()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        using var resolver = new StatusListDocumentStatusResolver(_ => throw new NotSupportedException());
+        var credential = CreateCredentialWithStatus();
+        credential.Issuer = string.Empty;
+
+        // Act
+        var result = await resolver.ResolveStatusAsync(credential, cts.Token);
+
+        // Assert
+        result.Status.Should().Be(DocumentStatus.Reserved);
+    }
+
+    [Fact]
     public void Dispose_WithOwnedVerifier_DoesNotThrow()
     {
         // Arrange
@@ -106,6 +142,29 @@ public class StatusListDocumentStatusResolverTests
         // Act & Assert
         resolver.Invoking(r => r.Dispose()).Should().NotThrow();
     }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable");
+        }
+    }
+
+    private static StoredCredential CreateCredentialWithStatus() => new()
+    {
+        Id = "cred-status",
+        Format = "dc+sd-jwt",
+        Issuer = "https://issuer.example.com",
+        RawCredential = Base64UrlEncode("{\"alg\":\"none\",\"typ\":\"JWT\"}") + "."
+            + Base64UrlEncode("{\"iss\":\"https://issuer.example.com\",\"status\":{\"status_list\":{\"idx\":0,\"uri\":\"https://status.example.com/lists/1\"}}}") + "."
+    };
 
     /// <summary>
     /// Creates a minimal unsigned JWT for testing (header.payload.signature).

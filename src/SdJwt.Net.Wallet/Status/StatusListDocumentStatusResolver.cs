@@ -84,7 +84,8 @@ public class StatusListDocumentStatusResolver : IDocumentStatusResolver, IDispos
                 statusClaim,
                 _issuerKeyResolver,
                 new StatusListOptions { EnableStatusChecking = true },
-                credential.Issuer).ConfigureAwait(false);
+                credential.Issuer,
+                cancellationToken).ConfigureAwait(false);
 
             return new DocumentStatusResult
             {
@@ -101,6 +102,8 @@ public class StatusListDocumentStatusResolver : IDocumentStatusResolver, IDispos
         }
         catch (Exception ex)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             _logger.LogWarning(ex, "Status check failed for credential {CredentialId}", credential.Id);
             return new DocumentStatusResult
             {

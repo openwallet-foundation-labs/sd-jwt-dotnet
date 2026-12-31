@@ -1,24 +1,26 @@
 using ReleaseSupport.Shared;
-using SdJwt.Net.AgentTrust.A2A;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
 
 namespace ReleaseSupport.Coordinator;
 
 /// <summary>
-/// Mints scoped delegation tokens for the release investigation tool.
+/// Mints scoped capability tokens for the release investigation tool. The coordinator grants its own
+/// authority here. It would use <c>A2ADelegationIssuer</c> to pass on authority it received from another agent.
 /// Encodes repository, package, and version as a composite resource URI.
 /// </summary>
 public class DelegatedCapabilityIssuer
 {
-    private readonly A2ADelegationIssuer _delegationIssuer;
+    private readonly CapabilityTokenIssuer _issuer;
+    private readonly PolicyEnforcedMinter _minter;
 
     /// <summary>
     /// Initializes the capability issuer.
     /// </summary>
-    public DelegatedCapabilityIssuer(A2ADelegationIssuer delegationIssuer)
+    public DelegatedCapabilityIssuer(CapabilityTokenIssuer issuer, PolicyEnforcedMinter minter)
     {
-        _delegationIssuer = delegationIssuer ?? throw new ArgumentNullException(nameof(delegationIssuer));
+        _issuer = issuer ?? throw new ArgumentNullException(nameof(issuer));
+        _minter = minter ?? throw new ArgumentNullException(nameof(minter));
     }
 
     /// <summary>
@@ -34,7 +36,7 @@ public class DelegatedCapabilityIssuer
         string action,
         CancellationToken ct = default)
     {
-        var options = new A2ADelegationOptions
+        var options = new CapabilityTokenOptions
         {
             Issuer = coordinatorId,
             Audience = investigatorId,
@@ -51,16 +53,9 @@ public class DelegatedCapabilityIssuer
                 WorkflowId = "release-support",
                 TenantId = Constants.Agents.DevTenantId
             },
-            Delegation = new DelegationChain
-            {
-                DelegatedBy = coordinatorId,
-                Depth = 0,
-                MaxDepth = 1,
-                AllowedActions = [Constants.Tools.InvestigateAction]
-            },
             Lifetime = Constants.DefaultCapabilityLifetime
         };
 
-        return await _delegationIssuer.DelegateAsync(options, ct);
+        return await _minter.MintAsync(_issuer, options, cancellationToken: ct);
     }
 }

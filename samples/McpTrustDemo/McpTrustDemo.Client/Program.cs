@@ -33,7 +33,7 @@ var host = Host.CreateDefaultBuilder(args)
     })
     .ConfigureServices(services =>
     {
-        // Shared signing key (must match server)
+        // Shared signing key, for the demo only (must match server)
         var sharedKeyBytes = Encoding.UTF8.GetBytes("McpTrustDemoSigningKey-32Bytes!!");
         var signingKey = new SymmetricSecurityKey(sharedKeyBytes);
 
@@ -50,7 +50,7 @@ var host = Host.CreateDefaultBuilder(args)
                 .Allow("agent://customer-support", "email_sender", "Send")
                 .Allow("agent://code-assistant", "file_browser", "Read")
                 .Allow("agent://code-assistant", "code_executor", "Execute")
-                .Allow("agent://orchestrator", "sql_query", "Read")
+                .AllowDelegation("agent://orchestrator", "agent://data-analyst", 1, c => c.AllowAction("Read"))
                 .Deny("*", "*", "Delete")
                 .Deny("*", "secrets_vault", "*")
                 .Build());

@@ -44,7 +44,7 @@ graph TD
         Interceptor["McpClientTrustInterceptor<br/>- Evaluates policy pre-flight<br/>- Mints scoped SD-JWT capability token<br/>- Attaches token to outbound request"]
     end
 
-    Interceptor -- "HTTP + Authorization header<br/>(see note below)" --> Middleware
+    Interceptor -- "HTTP + X-Agent-Trust-Token header<br/>(see note below)" --> Middleware
 
     subgraph Server["MCP Tool Server (ASP.NET Core)"]
         Middleware["AgentTrustVerificationMiddleware<br/>- Extracts token from request<br/>- Verifies signature, expiry, audience<br/>- Checks replay via nonce store"]
@@ -57,13 +57,13 @@ graph TD
             email_send
             code_exec
         end
-        OTel["OpenTelemetry: Traces + Metrics<br/>agent_trust.tokens.minted / verified / rejected<br/>agent_trust.policy.evaluations / denials"]
+        OTel["OpenTelemetry: Traces + Metrics<br/>agent_trust.capability.minted / verified / rejected<br/>agent_trust.policy.evaluated / denials"]
     end
 ```
 
 > **Token transport note**
 >
-> The demo uses a custom `Authorization: SdJwt <token>` header to make the capability token explicit. This is a demo convention, not a registered HTTP authentication scheme. Production deployments may use `Bearer`, a custom header, or an MCP-specific transport binding depending on gateway and security requirements. The header name and prefix are configurable via `AgentTrustVerificationOptions`.
+> The demo sends the capability token in the `X-Agent-Trust-Token` header, which is the default of the client package. MCP uses the `Authorization` header for the OAuth access token.
 
 > **Local keying note**
 >
@@ -136,16 +136,16 @@ After the scripted prompts run, the demo enters interactive mode where you can t
 
 ### Scripted client
 
-| #   | Scenario                  | Agent                  | Tool                    | Expected Result     |
-| --- | ------------------------- | ---------------------- | ----------------------- | ------------------- |
-| 1   | Authorized access         | Data Analyst           | sql_query (Read)        | SUCCESS             |
-| 2   | Authorized access         | Customer Support       | customer_lookup (Read)  | SUCCESS             |
-| 3   | Authorized access         | Code Assistant         | code_executor (Execute) | SUCCESS             |
-| 4   | Cross-boundary denial     | Data Analyst           | email_sender (Send)     | DENIED              |
-| 5   | Action denial             | Code Assistant         | file_browser (Delete)   | DENIED              |
-| 6   | Sensitive resource denial | Data Analyst           | secrets_vault (Read)    | DENIED              |
-| 7   | Replay attack prevention  | Data Analyst           | sql_query (reuse token) | BLOCKED             |
-| 8   | Agent-to-agent delegation | Orchestrator -> Worker | sql_query (Read)        | SUCCESS (delegated) |
+| #   | Scenario                  | Agent                        | Tool                    | Expected Result     |
+| --- | ------------------------- | ---------------------------- | ----------------------- | ------------------- |
+| 1   | Authorized access         | Data Analyst                 | sql_query (Read)        | SUCCESS             |
+| 2   | Authorized access         | Customer Support             | customer_lookup (Read)  | SUCCESS             |
+| 3   | Authorized access         | Code Assistant               | code_executor (Execute) | SUCCESS             |
+| 4   | Cross-boundary denial     | Data Analyst                 | email_sender (Send)     | DENIED              |
+| 5   | Action denial             | Code Assistant               | file_browser (Delete)   | DENIED              |
+| 6   | Sensitive resource denial | Data Analyst                 | secrets_vault (Read)    | DENIED              |
+| 7   | Replay attack prevention  | Data Analyst                 | sql_query (reuse token) | BLOCKED             |
+| 8   | Agent-to-agent delegation | Orchestrator -> Data Analyst | sql_query (Read)        | SUCCESS (delegated) |
 
 ### LLM client
 
@@ -162,24 +162,23 @@ The LLM receives the denial reason and explains to the user why the action is bl
 
 ## What this demo mitigates
 
-| Risk                    | Demo mitigation                                                       |
-| ----------------------- | --------------------------------------------------------------------- |
-| Privilege escalation    | Agent/tool/action policy checks restrict what each agent can request. |
-| Replay attacks          | Single-use token IDs are tracked by the nonce store.                  |
-| Token theft             | Tokens are short-lived (30-120s) and audience-bound.                  |
-| Lateral movement        | Tool-name and audience validation reduce token reuse across tools.    |
-| Unauthorized delegation | Delegation chains are depth-limited and cryptographically checked.    |
+| Risk                    | Demo mitigation                                                         |
+| ----------------------- | ----------------------------------------------------------------------- |
+| Privilege escalation    | Agent/tool/action policy checks restrict what each agent can request.   |
+| Replay attacks          | Single-use token IDs are tracked by the nonce store.                    |
+| Token theft             | Tokens are short-lived (30-120s) and audience-bound.                    |
+| Lateral movement        | Tokens are limited to one tool, action, audience, and set of arguments. |
+| Unauthorized delegation | The server verifies every token and link in the chain.                  |
 
 ## Packages used
 
-| Package                              | Role in Demo                        |
-| ------------------------------------ | ----------------------------------- |
-| `SdJwt.Net.AgentTrust.Core`          | Token minting and verification      |
-| `SdJwt.Net.AgentTrust.Policy`        | Rule-based authorization engine     |
-| `SdJwt.Net.AgentTrust.Mcp`           | Client interceptor + server guard   |
-| `SdJwt.Net.AgentTrust.AspNetCore`    | HTTP middleware for the tool server |
-| `SdJwt.Net.AgentTrust.A2A`           | Agent-to-agent delegation           |
-| `SdJwt.Net.AgentTrust.OpenTelemetry` | Metrics and tracing                 |
+| Package                              | Role in Demo                      |
+| ------------------------------------ | --------------------------------- |
+| `SdJwt.Net.AgentTrust.Core`          | Token minting and verification    |
+| `SdJwt.Net.AgentTrust.Policy`        | Rule-based authorization engine   |
+| `SdJwt.Net.AgentTrust.Mcp`           | Client interceptor + server guard |
+| `SdJwt.Net.AgentTrust.A2A`           | Agent-to-agent delegation         |
+| `SdJwt.Net.AgentTrust.OpenTelemetry` | Metrics and tracing               |
 
 ## Further reading
 

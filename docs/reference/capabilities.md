@@ -105,20 +105,20 @@
 | Capability Token Minting (SD-JWT)     | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | Capability Token Verification         | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | Policy Engine (rule-based allow/deny) | Implemented | `SdJwt.Net.AgentTrust.Policy`        | Project design | [Concepts](concepts/agent-trust-kits.md) |
-| Delegation Chain Enforcement          | Implemented | `SdJwt.Net.AgentTrust.Policy`        | Project design | [Concepts](concepts/agent-trust-kits.md) |
+| Delegation Depth Policy Check         | Implemented | `SdJwt.Net.AgentTrust.Policy`        | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | ASP.NET Core Inbound Guard            | Implemented | `SdJwt.Net.AgentTrust.AspNetCore`    | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | MAF/MCP Outbound Propagation          | Implemented | `SdJwt.Net.AgentTrust.Maf`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | Audit Receipts                        | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | Replay Prevention (Nonce Store)       | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
-| Workload Identity Binding             | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
-| Sender Constraint (DPoP/mTLS)         | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
+| Sender Constraint (DPoP/mTLS/KB-JWT)  | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
+| Request Binding (HTTP and MCP)        | Implemented | `SdJwt.Net.AgentTrust.Core`          | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | OpenTelemetry Metrics                 | Implemented | `SdJwt.Net.AgentTrust.OpenTelemetry` | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | Telemetry Receipt Writer              | Implemented | `SdJwt.Net.AgentTrust.OpenTelemetry` | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | OPA Policy Engine (HTTP)              | Implemented | `SdJwt.Net.AgentTrust.Policy.Opa`    | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | MCP Client Trust Interceptor          | Implemented | `SdJwt.Net.AgentTrust.Mcp`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
 | MCP Server Trust Guard                | Implemented | `SdJwt.Net.AgentTrust.Mcp`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
-| A2A Delegation Chain Validation       | Implemented | `SdJwt.Net.AgentTrust.A2A`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
-| A2A Delegation Token Issuance         | Implemented | `SdJwt.Net.AgentTrust.A2A`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
+| Delegation Chain Validation           | Implemented | `SdJwt.Net.AgentTrust.A2A`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
+| Delegation Token Issuance             | Implemented | `SdJwt.Net.AgentTrust.A2A`           | Project design | [Concepts](concepts/agent-trust-kits.md) |
 
 ### Security
 

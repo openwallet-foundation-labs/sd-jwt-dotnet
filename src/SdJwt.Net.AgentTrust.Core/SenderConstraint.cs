@@ -1,3 +1,5 @@
+using Microsoft.IdentityModel.Tokens;
+
 namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
@@ -26,6 +28,28 @@ public record SenderConstraint
     public string? CertificateThumbprint
     {
         get; set;
+    }
+
+    /// <summary>
+    /// Public key (<c>jwk</c>) of the holder for SD-JWT key binding per RFC 9901.
+    /// </summary>
+    public JsonWebKey? PublicKey
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Creates a sender constraint proved with an SD-JWT Key Binding JWT. The same key can also sign DPoP proofs.
+    /// </summary>
+    /// <param name="publicKey">Holder public key.</param>
+    /// <returns>The sender constraint.</returns>
+    public static SenderConstraint KeyBinding(JsonWebKey publicKey)
+    {
+        return new SenderConstraint
+        {
+            Method = "jwk",
+            PublicKey = publicKey ?? throw new ArgumentNullException(nameof(publicKey))
+        };
     }
 
     /// <summary>

@@ -3,7 +3,7 @@ namespace SdJwt.Net.AgentTrust.Core;
 /// <summary>
 /// Thrown when a capability mint request is denied by policy.
 /// </summary>
-public class AgentTrustPolicyDeniedException : Exception
+public class AgentTrustPolicyDeniedException : InvalidOperationException
 {
     /// <summary>
     /// Structured error code.

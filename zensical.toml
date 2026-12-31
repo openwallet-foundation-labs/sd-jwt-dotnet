@@ -151,6 +151,7 @@ nav = [
     "project/security.md",
     "project/enterprise-roadmap.md",
     { "Proposals" = [
+      "project/proposals/agent-trust-redesign.md",
       "project/proposals/delivery-qr-deep-links.md",
       "project/proposals/bundles-batch-credentials.md",
       "project/proposals/credential-lifecycle-controls.md",
@@ -159,9 +160,6 @@ nav = [
       { "Deferred" = [
         "project/proposals/deferred/regional-assurance-profiles.md",
       ] },
-    ] },
-    { "Archive" = [
-      "project/archive/agent-trust-poc-e2e.md",
     ] },
   ] },
 ]

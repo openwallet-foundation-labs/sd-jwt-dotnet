@@ -106,7 +106,9 @@ public class EnterprisePoPTests
         });
 
         var actualRequest = new HttpRequestBinding { Method = "POST", Uri = "https://api.example.com/weather" };
-        var dpop = BuildDpopProof(holderPrivate, publicJwk, "POST", "https://api.example.com/weather");
+        var dpop = BuildDpopProof(
+            holderPrivate, publicJwk, "POST", "https://api.example.com/weather",
+            ath: DpopProofValidator.ComputeAccessTokenHash(minted.Token));
 
         var context = BaseContext(
             proof: new ProofMaterial { DpopProof = dpop },

@@ -1,20 +1,19 @@
 using FluentAssertions;
 using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
-using System.Text;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace SdJwt.Net.AgentTrust.Core.Tests;
 
 public class CapabilityTokenFlowTests
 {
-    private static readonly SymmetricSecurityKey DefaultKey =
-        new(Encoding.UTF8.GetBytes("0123456789ABCDEF0123456789ABCDEF"));
+    private static readonly ECDsaSecurityKey DefaultKey = new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
 
     private static (CapabilityTokenIssuer Issuer, CapabilityTokenVerifier Verifier) CreatePair()
     {
         var nonceStore = new MemoryNonceStore();
-        return (new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.HmacSha256, nonceStore),
+        return (new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.EcdsaSha256, nonceStore),
                 new CapabilityTokenVerifier(nonceStore));
     }
 
@@ -112,7 +111,7 @@ public class CapabilityTokenFlowTests
             ExpectedAudience = "tool://weather",
             TrustedIssuers = new Dictionary<string, SecurityKey>
             {
-                ["agent://other"] = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("OTHER_KEY_0123456789ABCDEF123456"))
+                ["agent://other"] = new ECDsaSecurityKey(ECDsa.Create(ECCurve.NamedCurves.nistP256))
             }
         });
 
@@ -161,7 +160,7 @@ public class CapabilityTokenFlowTests
     public void Mint_ShouldReturnTokenIdAndToken()
     {
         var nonceStore = new MemoryNonceStore();
-        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.HmacSha256, nonceStore);
+        var issuer = new CapabilityTokenIssuer(DefaultKey, SecurityAlgorithms.EcdsaSha256, nonceStore);
 
         var minted = issuer.Mint(new CapabilityTokenOptions
         {

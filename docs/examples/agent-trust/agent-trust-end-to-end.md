@@ -43,11 +43,10 @@ using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
 using System.Security.Cryptography;
 
-var signingKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
-// NOTE: This example uses a symmetric key for brevity.
-// Production deployments should use asymmetric keys (e.g. ES256)
-// so the tool server never holds the signing key.
-var nonceStore = new MemoryNonceStore();
+// The agent holds the private key. The tool API gets only the public key.
+var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+var signingKey = new ECDsaSecurityKey(ecdsa) { KeyId = "finance-eu-1" };
+var publicKey = new ECDsaSecurityKey(ECDsa.Create(ecdsa.ExportParameters(false))) { KeyId = "finance-eu-1" };
 
 var policyEngine = new DefaultPolicyEngine(
     new PolicyBuilder()
@@ -56,7 +55,6 @@ var policyEngine = new DefaultPolicyEngine(
         {
             c.MaxLifetime(TimeSpan.FromSeconds(45));
             c.Limits(new CapabilityLimits { MaxResults = 100 });
-            c.RequireDisclosure("ctx.correlationId");
         })
         .Build());
 ```
@@ -71,18 +69,18 @@ using SdJwt.Net.AgentTrust.Maf;
 
 var issuer = new CapabilityTokenIssuer(
     signingKey,
-    SecurityAlgorithms.HmacSha256,
-    nonceStore);
+    SecurityAlgorithms.EcdsaSha256,
+    new MemoryNonceStore());
 
 var mcpAdapter = new McpTrustAdapter(
     issuer,
     policyEngine,
     "agent://finance-eu",
-    new Dictionary<string, string> { ["ledger"] = "https://tools.example.com" });
+    toolAudienceMapping: new Dictionary<string, string> { ["ledger"] = "https://tools.example.com" },
+    toolActionMapping: new Dictionary<string, string> { ["ledger"] = "Read" });
 
 var token = await mcpAdapter.MintForToolCallAsync(
     toolName: "ledger",
-    arguments: new Dictionary<string, object> { ["action"] = "Read" },
     context: new CapabilityContext
     {
         CorrelationId = Guid.NewGuid().ToString("N"),
@@ -112,9 +110,8 @@ builder.Services.AddAgentTrustVerification(options =>
     options.Audience = "https://tools.example.com";
     options.TrustedIssuers = new Dictionary<string, SecurityKey>
     {
-        ["agent://finance-eu"] = signingKey
+        ["agent://finance-eu"] = publicKey
     };
-    options.EmitReceipts = true;
 });
 
 var app = builder.Build();
@@ -153,9 +150,8 @@ public sealed class LedgerController : ControllerBase
 
 ## 4. Expected Outcomes
 
-- Token missing/invalid: `401` or `403`
-- Capability mismatch: `403`
-- Policy deny: `403`
+- Token missing, invalid, expired, or already used: `401`
+- Capability mismatch or policy deny: `403`
 - Valid token + allowed action: `200`
 
 ---
@@ -173,5 +169,5 @@ public sealed class LedgerController : ControllerBase
 2. Keep capability token TTL short.
 3. Scope audiences per tool endpoint, not per environment.
 4. Persist receipts in centralized observability stack.
-5. Use `AgentTrustSecurityMode.Production` to enforce asymmetric keys and proof-of-possession.
-6. Use `AttenuationValidator` when delegating between agents to prevent privilege escalation.
+5. Hold signing keys in a KMS or HSM.
+6. Use `Enterprise` or `Regulated` security mode for actions that change data.

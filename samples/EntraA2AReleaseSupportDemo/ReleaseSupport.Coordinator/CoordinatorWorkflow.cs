@@ -1,4 +1,5 @@
 using ReleaseSupport.Shared;
+using SdJwt.Net.AgentTrust.Core;
 
 namespace ReleaseSupport.Coordinator;
 
@@ -101,7 +102,7 @@ public class CoordinatorWorkflow
             }
             Console.WriteLine("    ---");
         }
-        catch (InvalidOperationException ex) when (ex.Message.StartsWith("Delegation denied", StringComparison.Ordinal))
+        catch (AgentTrustPolicyDeniedException ex)
         {
             Console.WriteLine($"    BLOCKED: {ex.Message}");
             Console.WriteLine();

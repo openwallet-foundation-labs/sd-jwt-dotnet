@@ -1,6 +1,8 @@
 # SdJwt.Net.AgentTrust.Policy
 
-Policy evaluation layer for agent trust decisions, including rule-based allow/deny logic and delegation constraints.
+Policy decisions for Agent Trust: a rule engine, and helpers that apply a decision when a token is minted or verified.
+
+> Preview. APIs may change between releases.
 
 ## Install
 
@@ -10,11 +12,10 @@ dotnet add package SdJwt.Net.AgentTrust.Policy
 
 ## What This Package Provides
 
--   `IPolicyEngine` abstraction for policy evaluation.
--   `DefaultPolicyEngine` for wildcard rule matching and deterministic allow/deny decisions.
--   `PolicyBuilder` for fluent rule configuration.
--   Delegation model support via `DelegationChain` and `DelegationTokenOptions`.
--   Constraint model (`PolicyConstraints`) for max token lifetime, required disclosures, and capability limits.
+-   `IPolicyEngine` is the extension point for policy decisions.
+-   `DefaultPolicyEngine` and `PolicyBuilder` provide wildcard allow and deny rules.
+-   `PolicyEnforcedMinter` evaluates policy, applies the constraints, mints the token, and writes a receipt.
+-   `PolicyEnforcedVerifier` verifies a token, evaluates policy before the token is used up, and writes a receipt.
 
 ## Quick Start
 
@@ -22,17 +23,14 @@ dotnet add package SdJwt.Net.AgentTrust.Policy
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
 
-var rules = new PolicyBuilder()
+var policyEngine = new DefaultPolicyEngine(new PolicyBuilder()
     .Deny("*", "payments", "Delete")
     .Allow("agent://ops-*", "payments", "Read", c =>
     {
         c.MaxLifetime(TimeSpan.FromSeconds(45));
-        c.RequireDisclosure("ctx.correlationId");
         c.Limits(new CapabilityLimits { MaxResults = 100 });
     })
-    .Build();
-
-var policyEngine = new DefaultPolicyEngine(rules);
+    .Build());
 
 var decision = await policyEngine.EvaluateAsync(new PolicyRequest
 {
@@ -42,28 +40,40 @@ var decision = await policyEngine.EvaluateAsync(new PolicyRequest
     Resource = "merchant/42",
     Context = new CapabilityContext { CorrelationId = "corr-1" }
 });
+```
 
-if (!decision.IsPermitted)
-{
-    throw new InvalidOperationException(decision.DenialReason);
-}
+To mint a token under the same policy:
+
+```csharp
+var minter = new PolicyEnforcedMinter(policyEngine, receiptWriter);
+
+// Throws AgentTrustPolicyDeniedException when policy denies the request.
+var token = await minter.MintAsync(tokenIssuer, tokenOptions);
 ```
 
 ## Rule Semantics
 
--   Rules are evaluated by descending `Priority`.
--   `*` wildcard matching is supported for agent/tool/action/resource patterns.
--   First matching rule decides the outcome.
--   Deny rules should have higher priority than allow rules.
+-   `*` matches any number of characters in agent, tool, action, and resource patterns. Allow rules are case-sensitive. Deny rules ignore case, and also match a request that covers more than the pattern.
+-   An allow rule for `customers/*` does not match a resource with `..` or percent-encoded separators in it.
+-   Every rule needs an effect and agent, tool, and action patterns. The engine rejects incomplete rules when it is created.
+-   Rules run by descending priority, and the first match decides. `PolicyBuilder` gives deny rules a higher priority than allow rules, so the order in which you add them does not matter.
+-   A request that matches no rule is denied.
+-   Constraints only narrow a token: the shorter lifetime and the lower limits win.
+-   An obligation that the token does not meet is a denial. For example, `RequireProofOfPossession` denies a token without a sender constraint, and `RequireRequestBinding` denies one that does not cover the arguments or body.
+-   `RequireApproval` and the effects `RequireApproval` and `StepUpRequired` are denials. The packages do not run approval workflows.
 
-## Delegation Notes
+## Delegation
 
--   `DefaultPolicyEngine` validates delegation depth (`Depth <= MaxDepth`).
--   Optional `AllowedActions` in a delegation chain are enforced before rule matching.
--   Use short lifetimes and explicit disclosures for delegated actions.
+A delegated request is allowed only by a rule that covers it. `AllowDelegation` does not change what the agent may do on its own authority:
+
+```csharp
+var rules = new PolicyBuilder()
+    .AllowDelegation("agent://orchestrator", "agent://analyst", maxDepth: 1, c => c.AllowAction("Read"))
+    .Build();
+```
 
 ## Related Packages
 
 -   `SdJwt.Net.AgentTrust.Core`
--   `SdJwt.Net.AgentTrust.AspNetCore`
--   `SdJwt.Net.AgentTrust.Maf`
+-   `SdJwt.Net.AgentTrust.Policy.Opa`
+-   `SdJwt.Net.AgentTrust.A2A`

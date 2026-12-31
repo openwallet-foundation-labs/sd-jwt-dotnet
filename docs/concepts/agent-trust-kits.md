@@ -11,7 +11,6 @@ Agent Trust Kits are the implementation packages that make the [Agent Trust Prof
 - Which packages compose the Agent Trust implementation layer
 - How to mint and verify capability tokens with Core
 - How Policy, AspNetCore, and Mcp interceptors enforce trust decisions
-- How A2A delegation chains work across agents
 
 The profile defines what a capability token looks like. The kits provide:
 
@@ -19,9 +18,9 @@ The profile defines what a capability token looks like. The kits provide:
 - **Policy** - rule-based engines that decide whether to allow an action
 - **AspNetCore** - middleware that verifies tokens on inbound HTTP requests
 - **Mcp** - interceptor for Model Context Protocol tool calls
-- **A2A** - agent-to-agent delegation (one agent authorizes another)
+- **A2A** - minting of depth-limited delegated tokens
 - **OpenTelemetry** - metrics and telemetry for trust decisions
-- **Maf** - MAF/MCP adapter for agent framework integration
+- **Maf** - framework-neutral tool-call middleware. It does not reference the Microsoft Agent Framework SDK
 - **Policy.Opa** - external policy evaluation via Open Policy Agent
 
 |                      |                                                                                                                                                                                                                                                        |
@@ -99,7 +98,7 @@ Agent Trust Kit is a preview extension that applies SD-JWT trust principles to *
 1. **Minting scoped SD-JWT capability tokens** - one per tool call or agent-to-agent interaction, with the minimum claims the receiver needs.
 2. **Evaluating policy** - a deterministic policy engine decides allow/deny before any token is minted.
 3. **Verifying and enforcing constraints** - the receiving tool or agent validates the token, checks audience, enforces expiry, and prevents replay.
-4. **Writing audit receipts** - every allow/deny decision produces a structured, correlatable receipt.
+4. **Writing audit receipts** - decisions produce structured receipts that you can correlate.
 
 ---
 
@@ -122,13 +121,7 @@ Key differences that make "minting" the right fit for Agent Trust:
 
 The `CapabilityTokenIssuer` class name uses "Issuer" for consistency with the SD-JWT ecosystem (where `SdIssuer` is the core primitive), but its primary method is `Mint()` to signal the capability-security intent.
 
-The `AgentTrustTokenTypes` class defines canonical token type constants:
-
-| Constant             | Value                    | Purpose                      |
-| -------------------- | ------------------------ | ---------------------------- |
-| `Capability`         | `agent-cap+sd-jwt`       | Standard capability token    |
-| `CapabilityDemo`     | `agent-cap+sd-jwt+demo`  | Demo/development token       |
-| `CapabilityTemplate` | `agent-cap-template+jwt` | Reusable capability template |
+Capability tokens use the `agent-cap+sd-jwt` type, defined by `AgentTrustTokenTypes.CapabilitySdJwt`.
 
 **If you come from the OAuth/OIDC world:** Read "mint" as "issue a short-lived, single-use capability token inline without a token endpoint."
 
@@ -162,17 +155,17 @@ Think of a capability token as a **boarding pass** for a specific flight:
 - `exp` - when this token expires (typically 30-120 seconds)
 - `jti` - unique token ID for replay prevention
 
-Only the claims the tool needs are disclosed; the rest are cryptographically hidden via SD-JWT selective disclosure.
+Every claim is visible to the tool. The current issuer does not create selective disclosures.
 
 **Step 4 - Tool call with token.** The agent sends the HTTP request with the capability token in the `Authorization: Bearer <token>` header. The tool server's inbound verification middleware:
 
 1. Extracts the token from the header
 2. Verifies the SD-JWT signature against trusted issuer keys
-3. Validates `aud` matches this tool
-4. Checks `exp` is still valid
-5. Checks `jti` against the nonce store (replay prevention)
-6. Evaluates inbound policy if configured
-7. Returns 401/403 or passes the verified capability to the endpoint handler
+3. Validates `aud` and `exp`
+4. Checks request binding and proof of possession, if the token has them or the options require them
+5. Evaluates inbound policy
+6. Records `jti` in the nonce store and rejects a token that was already used
+7. Returns an error status or passes the verified capability to the endpoint handler
 
 **Step 5 - Audit receipt.** After the decision (allow or deny), a structured receipt is emitted with the token ID, tool, action, decision, correlation ID, and timestamp. Receipts flow to the logging/observability stack for audit and compliance.
 
@@ -269,72 +262,38 @@ flowchart LR
   MWM --> REC
 ```
 
-### How It Maps to Existing SD-JWT .NET
-
-| Agent Trust Kit Component | Reuses From                         | New Logic Added                                       |
-| ------------------------- | ----------------------------------- | ----------------------------------------------------- |
-| Capability Issuer         | `SdIssuer` (core issuance)          | Capability claim profile, audience scoping            |
-| Inbound Verifier          | `SdVerifier` (core verification)    | Capability claim validation, limits enforcement       |
-| Policy Engine             | `SdJwt.Net.HAIP` patterns           | M2M policy rules, action-based constraints            |
-| Key Custody               | `IKeyManager` (wallet architecture) | Agent identity binding, HSM/KeyVault integration      |
-| Nonce/Replay Store        | Nonce validation in OID4VP          | Cache-backed replay prevention for short-lived tokens |
-| Receipt Writer            | `ITransactionLogger` (wallet audit) | Append-only audit receipts with correlation tracking  |
-
 ---
 
 ## Trust Artifacts
 
 ### Artifact A - SD-JWT Capability Token (Per Action)
 
-A short-lived SD-JWT whose disclosed claims are the minimum needed by the receiver. Token type: `agent-cap+sd-jwt`.
+A short-lived SD-JWT for one tool action. Token type: `agent-cap+sd-jwt`.
 
-| Claim      | Type     | Description                                                                               |
-| ---------- | -------- | ----------------------------------------------------------------------------------------- |
-| `iss`      | Standard | Issuing agent identity                                                                    |
-| `aud`      | Standard | Target tool/agent audience                                                                |
-| `iat`      | Standard | Issued-at timestamp                                                                       |
-| `exp`      | Standard | Short expiry (seconds to minutes)                                                         |
-| `jti`      | Standard | Unique token identifier for replay prevention                                             |
-| `cap`      | Custom   | Capability object: `{ tool, toolId, action, resource?, limits? }`                         |
-| `ctx`      | Custom   | Context object: `{ correlationId, workflowId?, stepId?, tenantId?, dataClassification? }` |
-| `cnf`      | Optional | Proof-of-possession key binding (sender constraint)                                       |
-| `req_bind` | Custom   | Request binding: `{ method, uri, bodyHash }` (ties token to a specific HTTP request)      |
-| `pol_bind` | Custom   | Policy decision binding: `{ policyId, policyVersion, policyHash }`                        |
-| `approval` | Custom   | Approval evidence: `{ approvedBy, approvedAt, mechanism }`                                |
+| Claim      | Type     | Description                                                                                                                       |
+| ---------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `iss`      | Standard | Issuing agent identity                                                                                                            |
+| `aud`      | Standard | Target tool/agent audience                                                                                                        |
+| `iat`      | Standard | Issued-at timestamp                                                                                                               |
+| `exp`      | Standard | Short expiry (seconds to minutes)                                                                                                 |
+| `jti`      | Standard | Unique token identifier for replay prevention                                                                                     |
+| `cap`      | Custom   | Capability object: `{ Tool, ToolId?, Action, Resource?, Limits? }`                                                                |
+| `ctx`      | Custom   | Context object: `{ CorrelationId, WorkflowId?, StepId?, TenantId? }`                                                              |
+| `cnf`      | Optional | Proof-of-possession key binding (sender constraint)                                                                               |
+| `req_bind` | Custom   | Request binding: method and URI with optional body, tool, and argument hashes (ties token to a specific HTTP request or MCP call) |
 
-**Why SD-JWT over plain JWT:** Selective disclosure allows the tool server to verify the token's integrity while receiving only the claims it needs to enforce. For example, a tool might need `cap.action` and `cap.limits` but not `ctx.workflowId` - those remain cryptographically hidden.
+### Artifact B - Delegation Token
 
-### Artifact B - Delegation Token (Agent-to-Agent Chain)
-
-Same structure as Artifact A, with additional delegation claims:
-
-- `del.parentTokenId` - Token ID of the parent capability
-- `del.rootIssuer` - Original root issuer in the chain
-- `del.depth` - Current depth in the delegation chain
-- `del.maxDepth` - Maximum allowed delegation chain depth
-- Policy constraints inherited from the parent token
-
-The `AttenuationValidator` enforces that each delegation hop narrows (or preserves) authority. A child token must not exceed the parent's scope:
-
-```mermaid
-flowchart LR
-    Root[Root Token\ntool=payments\naction=read,write] --> Child1[Child Token\ntool=payments\naction=read\ndepth=1]
-    Child1 --> Child2[Child Token\ntool=payments\naction=read\nresource=invoices/*\ndepth=2]
-    Child2 -.->|Blocked| Escalation[Attempted escalation:\naction=write]
-```
+Same structure as Artifact A, with a `delegation` claim that links it to its parent by token ID and hash. See [Agent-to-Agent Delegation](agent-trust-a2a.md).
 
 ### Artifact C - Audit Receipt (Post-Action)
 
-Signed metadata produced after each allow/deny decision:
+Unsigned metadata produced after a decision:
 
-- Token `jti`, tool, action, timestamp, decision (Permit/Deny/Indeterminate)
+- Token `jti`, tool, action, timestamp, decision (Allow/Deny)
 - Reason code for deny decisions
 - Correlation ID for end-to-end workflow tracing
-- Policy obligations (post-decision actions the caller must fulfill)
-- Optional request/response metadata hashes (no PII)
 - Evaluation duration for performance monitoring
-
-Receipts can be partitioned by tenant, date, and issuer using `ReceiptChainContext` for scalable storage and query patterns.
 
 ---
 
@@ -344,12 +303,12 @@ Receipts can be partitioned by tenant, date, and issuer using `ReceiptChainConte
 | ------------------------------------ | ---------------------------------------------------------------------- | --------------------------- |
 | `SdJwt.Net.AgentTrust.Core`          | SD-JWT capability issuance/verification, replay prevention, audit data | `SdJwt.Net`                 |
 | `SdJwt.Net.AgentTrust.Policy`        | Rule-based allow/deny engine, delegation checks, constraint builders   | `SdJwt.Net.AgentTrust.Core` |
-| `SdJwt.Net.AgentTrust.Maf`           | MAF middleware/interceptors (pre/post tool execution)                  | `Core`, `Policy`, MAF SDK   |
+| `SdJwt.Net.AgentTrust.Maf`           | Framework-neutral tool-call middleware and token minting adapter       | `Core`, `Policy`            |
 | `SdJwt.Net.AgentTrust.AspNetCore`    | ASP.NET Core inbound verification middleware + authorization           | `Core`, `Policy`            |
-| `SdJwt.Net.AgentTrust.OpenTelemetry` | Counters, histograms, and telemetry receipt writer for agent trust ops | `Core`, OpenTelemetry.Api   |
+| `SdJwt.Net.AgentTrust.OpenTelemetry` | OpenTelemetry registration for the built-in metrics and traces         | `Core`, OpenTelemetry.Api   |
 | `SdJwt.Net.AgentTrust.Policy.Opa`    | Externalize policy evaluation to Open Policy Agent over HTTP           | `Core`, `Policy`            |
 | `SdJwt.Net.AgentTrust.Mcp`           | MCP client trust interceptor and server trust guard                    | `Core`, `Policy`            |
-| `SdJwt.Net.AgentTrust.A2A`           | Agent-to-agent delegation chain validation and token issuance          | `Core`, `Policy`            |
+| `SdJwt.Net.AgentTrust.A2A`           | Delegated token issuance and delegation chain verification             | `Core`, `Policy`            |
 
 ### Core Classes (Implemented)
 
@@ -365,7 +324,7 @@ See [ASP.NET Core Middleware](agent-trust-aspnetcore.md) for inbound HTTP verifi
 
 ## Threat Model
 
-For the full threat model (what Agent Trust defends against and what it does not), see [Agent Trust Profile - Threat Model](agent-trust-profile.md#when-to-use-agent-trust).
+For the full threat model (what Agent Trust defends against and what it does not), see [Agent Trust Profile - Threat Model](agent-trust-profile.md#threat-model).
 
 ---
 
@@ -393,7 +352,7 @@ See [Agent Trust Operations](agent-trust-ops.md) for deployment modes (SDK-only,
 
 - [MCP Trust Interceptor](agent-trust-mcp.md) - client interceptor and server guard for MCP tool calls
 - [ASP.NET Core Middleware](agent-trust-aspnetcore.md) - inbound verification middleware for HTTP APIs
-- [Agent-to-Agent Delegation](agent-trust-a2a.md) - delegation chains and bounded authority
+- [Agent-to-Agent Delegation](agent-trust-a2a.md) - delegated tokens and chain verification
 - [Agent Trust Operations](agent-trust-ops.md) - deployment modes, telemetry, nonce stores, key custody, and operational guidance
 
 ### Ecosystem
@@ -401,7 +360,7 @@ See [Agent Trust Operations](agent-trust-ops.md) for deployment modes (SDK-only,
 - [Agent Trust Profile](../concepts/agent-trust-profile.md) - preview profile and maturity boundaries
 - [Agent Trust Integration Guide](../guides/agent-trust-integration.md) - step-by-step wiring guide
 - [Agent Trust Tutorial](../tutorials/intermediate/07-agent-trust-kits.md) - 25-minute hands-on tutorial
-- [Agent Trust End-to-End Example](../examples/agent-trust-end-to-end.md) - runnable code sample
+- [Agent Trust End-to-End Example](../examples/agent-trust/agent-trust-end-to-end.md) - runnable code sample
 - [What SD-JWT .NET Is - and Is Not](what-this-project-is.md) - ecosystem boundaries and terminology
 - [Standards and Maturity Status](../project/standards-status.md) - package maturity and standards status
 - [SD-JWT](sd-jwt.md) - the underlying token format

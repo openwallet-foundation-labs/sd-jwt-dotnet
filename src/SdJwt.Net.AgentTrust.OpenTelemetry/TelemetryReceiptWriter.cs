@@ -3,8 +3,8 @@ using SdJwt.Net.AgentTrust.Core;
 namespace SdJwt.Net.AgentTrust.OpenTelemetry;
 
 /// <summary>
-/// Receipt writer that emits audit receipts as OpenTelemetry metrics
-/// in addition to delegating to an inner writer.
+/// Receipt writer that counts written and failed audit receipts and delegates to an inner writer. Register it with
+/// <see cref="AgentTrustInstrumentationExtensions.AddAgentTrustReceiptWriter{TWriter}"/>.
 /// </summary>
 public class TelemetryReceiptWriter : IReceiptWriter
 {
@@ -22,14 +22,20 @@ public class TelemetryReceiptWriter : IReceiptWriter
     /// <inheritdoc/>
     public async Task WriteAsync(AuditReceipt receipt, CancellationToken cancellationToken = default)
     {
-        AgentTrustMetrics.RecordPolicyEvaluation(
-            receipt.Decision == ReceiptDecision.Allow,
-            receipt.Tool,
-            receipt.Action);
-
-        if (_inner != null)
+        ArgumentNullException.ThrowIfNull(receipt);
+        try
         {
-            await _inner.WriteAsync(receipt, cancellationToken);
+            if (_inner != null)
+            {
+                await _inner.WriteAsync(receipt, cancellationToken).ConfigureAwait(false);
+            }
         }
+        catch
+        {
+            AgentTrustMetrics.RecordReceiptWritten(receipt.Decision, written: false);
+            throw;
+        }
+
+        AgentTrustMetrics.RecordReceiptWritten(receipt.Decision, written: true);
     }
 }

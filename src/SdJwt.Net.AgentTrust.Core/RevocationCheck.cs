@@ -2,8 +2,7 @@ namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
 /// Check input for the revocation store.
-/// Supports 10 revocation targets: jti, issuer, key id, agent id, tool id,
-/// policy id/version, tenant id, workflow id, approval id, and manifest hash.
+/// The verifier fills in the identifiers the token carries.
 /// </summary>
 public sealed record RevocationCheck
 {
@@ -40,25 +39,9 @@ public sealed record RevocationCheck
     }
 
     /// <summary>
-    /// Tool identifier to check.
+    /// Tool to check. When a token has a registry identifier too, the store is asked once for each.
     /// </summary>
     public string? ToolId
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// Policy identifier to check.
-    /// </summary>
-    public string? PolicyId
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// Policy version to check.
-    /// </summary>
-    public string? PolicyVersion
     {
         get; init;
     }
@@ -75,14 +58,6 @@ public sealed record RevocationCheck
     /// Workflow identifier to check.
     /// </summary>
     public string? WorkflowId
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// Approval identifier to check.
-    /// </summary>
-    public string? ApprovalId
     {
         get; init;
     }

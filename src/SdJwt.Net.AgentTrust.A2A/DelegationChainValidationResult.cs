@@ -1,3 +1,5 @@
+using SdJwt.Net.AgentTrust.Core;
+
 namespace SdJwt.Net.AgentTrust.A2A;
 
 /// <summary>
@@ -30,7 +32,7 @@ public record DelegationChainValidationResult
     }
 
     /// <summary>
-    /// Effective depth of the chain.
+    /// Number of delegations in the chain. A single token that was not delegated has depth 0.
     /// </summary>
     public int Depth
     {
@@ -46,22 +48,38 @@ public record DelegationChainValidationResult
     }
 
     /// <summary>
+    /// Verification result of the last token, which carries the authority to act on.
+    /// </summary>
+    public CapabilityVerificationResult? Verification
+    {
+        get; private init;
+    }
+
+    /// <summary>
     /// Creates a valid result.
     /// </summary>
-    public static DelegationChainValidationResult Valid(int depth, string rootIssuer) => new()
-    {
-        IsValid = true,
-        Depth = depth,
-        RootIssuer = rootIssuer
-    };
+    public static DelegationChainValidationResult Valid(
+        int depth,
+        string rootIssuer,
+        CapabilityVerificationResult? verification = null) => new()
+        {
+            IsValid = true,
+            Depth = depth,
+            RootIssuer = rootIssuer,
+            Verification = verification
+        };
 
     /// <summary>
     /// Creates an invalid result.
     /// </summary>
-    public static DelegationChainValidationResult Invalid(string error, string errorCode) => new()
-    {
-        IsValid = false,
-        Error = error,
-        ErrorCode = errorCode
-    };
+    public static DelegationChainValidationResult Invalid(
+        string error,
+        string errorCode,
+        CapabilityVerificationResult? verification = null) => new()
+        {
+            IsValid = false,
+            Error = error,
+            ErrorCode = errorCode,
+            Verification = verification ?? CapabilityVerificationResult.Failure(error, errorCode)
+        };
 }

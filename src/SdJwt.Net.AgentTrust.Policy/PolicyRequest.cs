@@ -71,14 +71,6 @@ public record PolicyRequest
     }
 
     /// <summary>
-    /// Delegation evidence for delegation-aware policies.
-    /// </summary>
-    public DelegationEvidence? Delegation
-    {
-        get; set;
-    }
-
-    /// <summary>
     /// Approval evidence for approval-gated policies.
     /// </summary>
     public ApprovalEvidence? Approval

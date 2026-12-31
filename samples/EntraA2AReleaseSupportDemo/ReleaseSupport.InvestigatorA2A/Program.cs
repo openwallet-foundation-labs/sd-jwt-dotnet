@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -24,35 +23,31 @@ var coordinatorId = string.Format(Constants.Agents.CoordinatorPattern, tenantId)
 var investigatorId = string.Format(Constants.Agents.InvestigatorPattern, tenantId);
 
 // --- Agent Trust Services (SDK middleware) ---
-// Note: AgentTrustVerificationOptions uses init-only properties, so we construct
-// the options instance directly and register via IOptions<T>.
-var trustOptions = new AgentTrustVerificationOptions
+builder.Services.AddAgentTrustVerification(options =>
 {
-    Audience = investigatorId,
-    TrustedIssuers = new Dictionary<string, SecurityKey>(StringComparer.Ordinal)
+    options.Audience = investigatorId;
+    options.TrustedIssuers = new Dictionary<string, SecurityKey>(StringComparer.Ordinal)
     {
         [coordinatorId] = signingKey
-    },
-    ExcludedPaths = ["/health", "/ready", "/.well-known/*", Constants.Endpoints.AgentCard]
-};
-builder.Services.AddSingleton<IOptions<AgentTrustVerificationOptions>>(Options.Create(trustOptions));
-builder.Services.AddSingleton<INonceStore, MemoryNonceStore>();
-builder.Services.AddSingleton<CapabilityTokenVerifier>();
-builder.Services.AddSingleton<IReceiptWriter, LoggingReceiptWriter>();
+    };
+    // The demo shares a symmetric key between its processes. The default list has only asymmetric algorithms.
+    options.AllowedAlgorithms = [SecurityAlgorithms.HmacSha256];
+    options.ExcludedPaths = ["/health", "/ready", "/.well-known/*", Constants.Endpoints.AgentCard];
+});
 
 // Override the default deny-all policy with demo rules
 var policyRules = new PolicyBuilder()
     .Allow(coordinatorId, Constants.Tools.ReleaseInvestigation, Constants.Tools.InvestigateAction)
     .Deny("*", Constants.Tools.ReleaseInvestigation, Constants.Tools.RerunWorkflowAction)
-    .AllowDelegation(coordinatorId, investigatorId, maxDepth: 1)
     .Build();
 builder.Services.AddSingleton<IPolicyEngine>(new DefaultPolicyEngine(policyRules));
 
 // --- Application Services ---
 builder.Services.AddHttpClient<GitHubReleaseClient>();
 builder.Services.AddHttpClient<NuGetPackageClient>();
-builder.Services.AddSingleton<ReleaseDiagnosisService>();
-builder.Services.AddSingleton<ReleaseInvestigatorAgent>();
+// Transient, because they hold typed HTTP clients, which must not be kept for the life of the process.
+builder.Services.AddTransient<ReleaseDiagnosisService>();
+builder.Services.AddTransient<ReleaseInvestigatorAgent>();
 
 // --- OpenTelemetry ---
 builder.Services.AddOpenTelemetry()

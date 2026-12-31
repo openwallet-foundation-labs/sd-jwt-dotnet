@@ -1,18 +1,20 @@
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
-using SdJwt.Net.AgentTrust.AspNetCore;
+using SdJwt.Net.AgentTrust.A2A;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Mcp;
 using SdJwt.Net.AgentTrust.OpenTelemetry;
 using SdJwt.Net.AgentTrust.Policy;
 using System.Text;
+using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // -------------------------------------------------------------------
-// Shared signing key (in production, resolve from JWKS endpoint)
+// Shared signing key, for the demo only. Every party that holds it can sign as any
+// agent. In production, give each agent its own ES256 key and resolve the public
+// keys with an IJwksKeyResolver.
 // -------------------------------------------------------------------
 var sharedKeyBytes = Encoding.UTF8.GetBytes(
     builder.Configuration["AgentTrust:SigningKey"] ?? "McpTrustDemoSigningKey-32Bytes!!");
@@ -43,8 +45,8 @@ var policyRules = new PolicyBuilder()
         c.MaxLifetime(TimeSpan.FromSeconds(60));
         c.Limits(new CapabilityLimits { MaxPayloadBytes = 10240 });
     })
-    // Orchestrator can delegate sql_query:Read to worker agents
-    .Allow("agent://orchestrator", "sql_query", "Read")
+    // Data Analyst can read with authority the orchestrator delegated to it
+    .AllowDelegation("agent://orchestrator", "agent://data-analyst", 1, c => c.AllowAction("Read"))
     // Enterprise LLM assistant: read-only access to safe tools
     .Allow("agent://enterprise-assistant", "sql_query", "Read")
     .Allow("agent://enterprise-assistant", "customer_lookup", "Read")
@@ -60,10 +62,8 @@ var policyEngine = new DefaultPolicyEngine(policyRules);
 // -------------------------------------------------------------------
 // Register Agent Trust services
 // -------------------------------------------------------------------
-var nonceStore = new MemoryNonceStore();
-builder.Services.AddSingleton<INonceStore>(nonceStore);
 builder.Services.AddSingleton<IPolicyEngine>(policyEngine);
-builder.Services.AddSingleton(new CapabilityTokenVerifier(nonceStore));
+builder.Services.AddSingleton<IReceiptWriter>(new TelemetryReceiptWriter(new LoggingReceiptWriter()));
 
 builder.Services.AddMcpServerTrust(options =>
 {
@@ -76,25 +76,21 @@ builder.Services.AddMcpServerTrust(options =>
         ["agent://orchestrator"] = signingKey,
         ["agent://enterprise-assistant"] = signingKey
     };
-});
-
-var verificationOptions = new AgentTrustVerificationOptions
-{
-    Audience = "https://mcp-tools.enterprise.local",
-    TrustedIssuers = new Dictionary<string, SecurityKey>
+    // The default list has only asymmetric algorithms.
+    options.AllowedAlgorithms = [SecurityAlgorithms.HmacSha256];
+    options.RequireRequestBinding = true;
+    options.ToolActionMapping = new Dictionary<string, string>
     {
-        ["agent://data-analyst"] = signingKey,
-        ["agent://customer-support"] = signingKey,
-        ["agent://code-assistant"] = signingKey,
-        ["agent://orchestrator"] = signingKey,
-        ["agent://enterprise-assistant"] = signingKey
-    },
-    ExcludedPaths = ["/health", "/tools/manifest"],
-    EmitReceipts = true
-};
-builder.Services.AddSingleton(Options.Create(verificationOptions));
-
-builder.Services.AddSingleton<IReceiptWriter>(new TelemetryReceiptWriter(new LoggingReceiptWriter()));
+        ["sql_query"] = "Read",
+        ["file_browser"] = "Read",
+        ["customer_lookup"] = "Read",
+        ["email_sender"] = "Send",
+        ["code_executor"] = "Execute",
+        ["secrets_vault"] = "Read"
+    };
+});
+builder.Services.AddAgentTrustA2A(maxDelegationDepth: 1);
+builder.Services.AddSingleton<PolicyEnforcedVerifier>();
 
 // -------------------------------------------------------------------
 // OpenTelemetry observability
@@ -111,8 +107,8 @@ var app = builder.Build();
 
 // -------------------------------------------------------------------
 // Middleware pipeline
-// Note: Per-endpoint McpServerTrustGuard is used instead of global
-// middleware to avoid double nonce consumption (replay false positives).
+// Each tool endpoint calls McpServerTrustGuard. Do not add the ASP.NET Core
+// middleware as well: a token is accepted once, so the second check would fail.
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------
@@ -137,7 +133,7 @@ app.MapGet("/tools/manifest", () => Results.Ok(new McpToolTrustManifest[]
     {
         Name = "file_browser",
         Audience = "https://mcp-tools.enterprise.local",
-        Actions = new[] { "Read", "List" },
+        Actions = new[] { "Read" },
         RequiresCapabilityToken = true,
         MaxTokenLifetime = TimeSpan.FromSeconds(60)
     },
@@ -168,7 +164,7 @@ app.MapGet("/tools/manifest", () => Results.Ok(new McpToolTrustManifest[]
     {
         Name = "secrets_vault",
         Audience = "https://mcp-tools.enterprise.local",
-        Actions = new[] { "Read", "Write" },
+        Actions = new[] { "Read" },
         RequiresCapabilityToken = true
     }
 }));
@@ -176,30 +172,45 @@ app.MapGet("/tools/manifest", () => Results.Ok(new McpToolTrustManifest[]
 // -------------------------------------------------------------------
 // MCP Tool Endpoints (protected by capability tokens)
 // -------------------------------------------------------------------
-app.MapPost("/tools/sql_query", async (HttpContext context, McpServerTrustGuard guard) =>
+app.MapPost("/tools/sql_query", async (
+    HttpContext context,
+    McpServerTrustGuard guard,
+    McpServerTrustOptions options,
+    PolicyEnforcedVerifier verifier,
+    DelegationChainValidator chainValidator) =>
 {
-    var token = context.Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
-    var result = await guard.VerifyToolCallAsync("sql_query", token);
+    // Without a region the tool reads all customers, so that is the resource the token must cover.
+    var arguments = await ReadArgumentsAsync(context);
+    var region = arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("region", out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    var resource = $"customers/{region ?? "*"}";
 
+    // A delegated token comes with the tokens it was delegated from.
+    var parents = context.Request.Headers["X-Agent-Trust-Parents"].ToString();
+    var result = parents.Length == 0
+        ? await VerifyAsync(context, guard, "sql_query", arguments, resource)
+        : await VerifyDelegatedAsync(
+            context, options, verifier, chainValidator, parents, "sql_query", "Read", arguments, resource);
     if (!result.IsValid)
     {
-        return Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: 403);
+        return Reject(result);
     }
 
     // Simulated SQL query execution
+    var rows = new[]
+    {
+        new { id = 1, name = "Alice Johnson", email = "alice@example.com", department = "Engineering", region = "emea" },
+        new { id = 2, name = "Bob Smith", email = "bob@example.com", department = "Sales", region = "apac" },
+        new { id = 3, name = "Carol Williams", email = "carol@example.com", department = "Marketing", region = "amer" }
+    }.Where(row => region == null || row.region == region).ToArray();
     return Results.Ok(new
     {
         tool = "sql_query",
         action = result.Capability?.Action,
-        result = new[]
-        {
-            new { id = 1, name = "Alice Johnson", email = "alice@example.com", department = "Engineering" },
-            new { id = 2, name = "Bob Smith", email = "bob@example.com", department = "Sales" },
-            new { id = 3, name = "Carol Williams", email = "carol@example.com", department = "Marketing" }
-        },
+        result = rows,
         metadata = new
         {
-            rowsReturned = 3,
+            rowsReturned = rows.Length,
             executionTimeMs = 42,
             correlationId = result.Context?.CorrelationId
         }
@@ -208,12 +219,10 @@ app.MapPost("/tools/sql_query", async (HttpContext context, McpServerTrustGuard 
 
 app.MapPost("/tools/file_browser", async (HttpContext context, McpServerTrustGuard guard) =>
 {
-    var token = context.Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
-    var result = await guard.VerifyToolCallAsync("file_browser", token);
-
+    var result = await VerifyAsync(context, guard, "file_browser");
     if (!result.IsValid)
     {
-        return Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: 403);
+        return Reject(result);
     }
 
     return Results.Ok(new
@@ -232,12 +241,10 @@ app.MapPost("/tools/file_browser", async (HttpContext context, McpServerTrustGua
 
 app.MapPost("/tools/customer_lookup", async (HttpContext context, McpServerTrustGuard guard) =>
 {
-    var token = context.Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
-    var result = await guard.VerifyToolCallAsync("customer_lookup", token);
-
+    var result = await VerifyAsync(context, guard, "customer_lookup");
     if (!result.IsValid)
     {
-        return Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: 403);
+        return Reject(result);
     }
 
     return Results.Ok(new
@@ -257,12 +264,10 @@ app.MapPost("/tools/customer_lookup", async (HttpContext context, McpServerTrust
 
 app.MapPost("/tools/email_sender", async (HttpContext context, McpServerTrustGuard guard) =>
 {
-    var token = context.Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
-    var result = await guard.VerifyToolCallAsync("email_sender", token);
-
+    var result = await VerifyAsync(context, guard, "email_sender");
     if (!result.IsValid)
     {
-        return Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: 403);
+        return Reject(result);
     }
 
     return Results.Ok(new
@@ -276,12 +281,10 @@ app.MapPost("/tools/email_sender", async (HttpContext context, McpServerTrustGua
 
 app.MapPost("/tools/code_executor", async (HttpContext context, McpServerTrustGuard guard) =>
 {
-    var token = context.Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
-    var result = await guard.VerifyToolCallAsync("code_executor", token);
-
+    var result = await VerifyAsync(context, guard, "code_executor");
     if (!result.IsValid)
     {
-        return Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: 403);
+        return Reject(result);
     }
 
     return Results.Ok(new
@@ -296,12 +299,10 @@ app.MapPost("/tools/code_executor", async (HttpContext context, McpServerTrustGu
 
 app.MapPost("/tools/secrets_vault", async (HttpContext context, McpServerTrustGuard guard) =>
 {
-    var token = context.Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
-    var result = await guard.VerifyToolCallAsync("secrets_vault", token);
-
+    var result = await VerifyAsync(context, guard, "secrets_vault");
     if (!result.IsValid)
     {
-        return Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: 403);
+        return Reject(result);
     }
 
     // This should never be reached because policy denies all agents
@@ -309,3 +310,62 @@ app.MapPost("/tools/secrets_vault", async (HttpContext context, McpServerTrustGu
 });
 
 app.Run();
+
+static string ReadToken(HttpContext context)
+{
+    // MCP uses the Authorization header for the OAuth access token, so the capability token has its own.
+    return context.Request.Headers["X-Agent-Trust-Token"].ToString().Trim();
+}
+
+static async Task<JsonElement> ReadArgumentsAsync(HttpContext context)
+    => await context.Request.ReadFromJsonAsync<JsonElement>(context.RequestAborted);
+
+static async Task<CapabilityVerificationResult> VerifyAsync(
+    HttpContext context, McpServerTrustGuard guard, string tool, JsonElement? arguments = null, string? resource = null)
+    => await guard.VerifyToolCallAsync(
+        new McpToolCallRequest
+        {
+            ToolName = tool,
+            Token = ReadToken(context),
+            Arguments = arguments ?? await ReadArgumentsAsync(context),
+            Resource = resource
+        },
+        context.RequestAborted);
+
+static async Task<CapabilityVerificationResult> VerifyDelegatedAsync(
+    HttpContext context,
+    McpServerTrustOptions options,
+    PolicyEnforcedVerifier verifier,
+    DelegationChainValidator chainValidator,
+    string parents,
+    string tool,
+    string action,
+    JsonElement arguments,
+    string resource)
+{
+    string[] chain = [.. parents.Split(',', StringSplitOptions.TrimEntries), ReadToken(context)];
+    var expected = options.CreateContext() with
+    {
+        ExpectedToolId = tool,
+        ExpectedAction = action,
+        ExpectedResource = resource,
+        McpCall = new McpCallBinding
+        {
+            ToolName = tool,
+            ArgumentsHash = RequestBinding.ComputeArgumentsHash(arguments)
+        }
+    };
+    return await verifier.VerifyAsync(
+        async (enforced, ct) => (await chainValidator.ValidateChainAsync(chain, enforced, ct)).Verification!,
+        expected,
+        cancellationToken: context.RequestAborted);
+}
+
+static IResult Reject(CapabilityVerificationResult result)
+    => Results.Json(new { error = result.Error, code = result.ErrorCode }, statusCode: result.FailureKind switch
+    {
+        CapabilityFailureKind.InsufficientScope => StatusCodes.Status403Forbidden,
+        CapabilityFailureKind.Unavailable => StatusCodes.Status503ServiceUnavailable,
+        CapabilityFailureKind.Configuration => StatusCodes.Status500InternalServerError,
+        _ => StatusCodes.Status401Unauthorized
+    });

@@ -168,7 +168,6 @@ Observability, external policy engines, MCP protocol integration, and agent-to-a
 
 | Component                      | Description                                    | Status      |
 | ------------------------------ | ---------------------------------------------- | ----------- |
-| Workload Identity Binding      | Bind capability tokens to workload identities  | Implemented |
 | Sender Constraint (DPoP/mTLS)  | Proof-of-possession for capability tokens      | Implemented |
 | JWKS Key Resolver (HTTP)       | Fetch trusted issuer keys from JWKS endpoints  | Implemented |
 | OpenTelemetry Metrics          | Counters, histograms for token ops and policy  | Implemented |

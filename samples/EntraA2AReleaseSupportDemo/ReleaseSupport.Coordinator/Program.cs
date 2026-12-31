@@ -5,7 +5,6 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using ReleaseSupport.Coordinator;
 using ReleaseSupport.Shared;
-using SdJwt.Net.AgentTrust.A2A;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
 using System.Text;
@@ -47,14 +46,11 @@ builder.Services.AddSingleton(issuer);
 var policyRules = new PolicyBuilder()
     .Allow(coordinatorId, Constants.Tools.ReleaseInvestigation, Constants.Tools.InvestigateAction)
     .Deny("*", Constants.Tools.ReleaseInvestigation, Constants.Tools.RerunWorkflowAction)
-    .AllowDelegation(coordinatorId, investigatorId, maxDepth: 1)
     .Build();
 var policyEngine = new DefaultPolicyEngine(policyRules);
 builder.Services.AddSingleton<IPolicyEngine>(policyEngine);
 
-var delegationIssuer = new A2ADelegationIssuer(issuer, policyEngine);
-builder.Services.AddSingleton(delegationIssuer);
-builder.Services.AddSingleton(new DelegatedCapabilityIssuer(delegationIssuer));
+builder.Services.AddSingleton(new DelegatedCapabilityIssuer(issuer, new PolicyEnforcedMinter(policyEngine)));
 
 builder.Services.AddHttpClient<A2AInvestigatorClient>(client =>
 {

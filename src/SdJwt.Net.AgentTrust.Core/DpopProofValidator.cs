@@ -16,24 +16,18 @@ public sealed class DpopProofValidator : IDpopProofValidator
     private const string ProofType = "dpop";
     private const string DpopTokenType = "dpop+jwt";
 
-    // Asymmetric signature algorithms only. "none" and HMAC are deliberately excluded:
-    // a DPoP proof MUST be signed by the holder's private key.
-    private static readonly string[] AllowedAlgorithms =
-    [
-        SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.EcdsaSha384, SecurityAlgorithms.EcdsaSha512,
-        SecurityAlgorithms.RsaSsaPssSha256, SecurityAlgorithms.RsaSsaPssSha384, SecurityAlgorithms.RsaSsaPssSha512,
-        SecurityAlgorithms.RsaSha256, SecurityAlgorithms.RsaSha384, SecurityAlgorithms.RsaSha512
-    ];
-
     private readonly TimeSpan _maxProofAge;
+    private readonly TimeSpan _clockSkew;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DpopProofValidator"/> class.
     /// </summary>
-    /// <param name="maxProofAge">Maximum accepted age of the DPoP proof based on its <c>iat</c>. Defaults to 5 minutes.</param>
-    public DpopProofValidator(TimeSpan? maxProofAge = null)
+    /// <param name="maxProofAge">Maximum accepted age of the DPoP proof based on its <c>iat</c>. Defaults to 5 minutes. The clock skew is added to it.</param>
+    /// <param name="clockSkew">How far in the future <c>iat</c> may be. Defaults to 30 seconds.</param>
+    public DpopProofValidator(TimeSpan? maxProofAge = null, TimeSpan? clockSkew = null)
     {
         _maxProofAge = maxProofAge ?? TimeSpan.FromMinutes(5);
+        _clockSkew = clockSkew ?? TimeSpan.FromSeconds(30);
     }
 
     /// <inheritdoc/>
@@ -43,6 +37,7 @@ public sealed class DpopProofValidator : IDpopProofValidator
         string httpMethod,
         string httpUri,
         string? accessTokenHash = null,
+        string? expectedNonce = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(dpopProof))
@@ -67,9 +62,14 @@ public sealed class DpopProofValidator : IDpopProofValidator
                 return Fail($"DPoP proof typ must be '{DpopTokenType}'.", "invalid_dpop_typ");
             }
 
+            if (proof.Header.ContainsKey("crit"))
+            {
+                return Fail("DPoP proof uses an unsupported critical header.", "dpop_unsupported_crit");
+            }
+
             // The proof's public key is embedded in the protected header as 'jwk'.
             jwk = ExtractHeaderJwk(proof);
-            if (!string.IsNullOrEmpty(jwk.D))
+            if (AgentTrustCrypto.HasSecretMaterial(jwk))
             {
                 return Fail("DPoP proof must not embed a private key.", "dpop_private_key_present");
             }
@@ -84,13 +84,13 @@ public sealed class DpopProofValidator : IDpopProofValidator
                 RequireSignedTokens = true,
                 ValidateIssuerSigningKey = false,
                 IssuerSigningKey = jwk,
-                ValidAlgorithms = AllowedAlgorithms
+                ValidAlgorithms = AgentTrustCrypto.ProofAlgorithms
             };
             handler.ValidateToken(dpopProof, tvp, out _);
         }
-        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or JsonException or FormatException)
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or JsonException or FormatException or CryptographicException or NotSupportedException)
         {
-            return Fail($"DPoP proof signature validation failed: {ex.Message}", "dpop_signature_invalid");
+            return Fail("DPoP proof signature validation failed.", "dpop_signature_invalid");
         }
 
         // The proof key must be the key the token was bound to (cnf.jkt).
@@ -99,32 +99,33 @@ public sealed class DpopProofValidator : IDpopProofValidator
         {
             actualThumbprint = Base64UrlEncoder.Encode(jwk.ComputeJwkThumbprint());
         }
-        catch (Exception ex)
+        catch (ArgumentException)
         {
-            return Fail($"Could not compute DPoP key thumbprint: {ex.Message}", "dpop_thumbprint_error");
+            return Fail("Could not compute the DPoP key thumbprint.", "dpop_thumbprint_error");
         }
 
-        if (!FixedTimeEquals(actualThumbprint, expectedJwkThumbprint))
+        if (!AgentTrustCrypto.FixedTimeEquals(actualThumbprint, expectedJwkThumbprint))
         {
             return Fail("DPoP proof key does not match the token's cnf.jkt binding.", "dpop_jkt_mismatch");
         }
 
-        // htm: HTTP method binding (case-insensitive per RFC 9449).
+        // htm: HTTP method binding. Method names are case-sensitive (RFC 9110, Section 9.1).
         var htm = GetClaim(proof, "htm");
-        if (string.IsNullOrEmpty(htm) || !string.Equals(htm, httpMethod, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(htm) || !string.Equals(htm, httpMethod, StringComparison.Ordinal))
         {
             return Fail("DPoP proof htm does not match the request method.", "dpop_htm_mismatch");
         }
 
         // htu: HTTP URI binding (compared without query/fragment per RFC 9449).
         var htu = GetClaim(proof, "htu");
-        if (string.IsNullOrEmpty(htu) || !UriMatches(htu, httpUri))
+        if (string.IsNullOrEmpty(htu) || !HttpTargetUri.MatchesIgnoringQuery(htu, httpUri))
         {
             return Fail("DPoP proof htu does not match the request URI.", "dpop_htu_mismatch");
         }
 
-        // jti is required (replay scoping is the caller's responsibility).
-        if (string.IsNullOrEmpty(GetClaim(proof, JwtRegisteredClaimNames.Jti)))
+        // jti is required. The caller records it to reject a second use.
+        var jti = GetClaim(proof, JwtRegisteredClaimNames.Jti);
+        if (string.IsNullOrEmpty(jti))
         {
             return Fail("DPoP proof is missing the jti claim.", "dpop_missing_jti");
         }
@@ -135,8 +136,7 @@ public sealed class DpopProofValidator : IDpopProofValidator
         {
             return Fail("DPoP proof is missing a valid iat claim.", "dpop_missing_iat");
         }
-        var age = DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(iatUnix);
-        if (age > _maxProofAge || age < -_maxProofAge)
+        if (!ProofFreshness.IsFresh(iatUnix, _maxProofAge, _clockSkew, out var expiresAt))
         {
             return Fail("DPoP proof iat is outside the accepted freshness window.", "dpop_stale");
         }
@@ -145,13 +145,22 @@ public sealed class DpopProofValidator : IDpopProofValidator
         if (!string.IsNullOrEmpty(accessTokenHash))
         {
             var ath = GetClaim(proof, "ath");
-            if (string.IsNullOrEmpty(ath) || !FixedTimeEquals(ath, accessTokenHash))
+            if (string.IsNullOrEmpty(ath) || !AgentTrustCrypto.FixedTimeEquals(ath, accessTokenHash))
             {
                 return Fail("DPoP proof ath does not match the access token hash.", "dpop_ath_mismatch");
             }
         }
 
-        return Task.FromResult(ProofValidationResult.Success(ProofType, actualThumbprint));
+        if (!string.IsNullOrEmpty(expectedNonce) &&
+            !AgentTrustCrypto.FixedTimeEquals(GetClaim(proof, "nonce"), expectedNonce))
+        {
+            return Fail("DPoP proof does not contain the nonce this server supplied.", "dpop_nonce_mismatch");
+        }
+
+        var result = ProofValidationResult.Success(ProofType, actualThumbprint);
+        result.ProofId = jti;
+        result.ProofExpiresAt = expiresAt;
+        return Task.FromResult(result);
     }
 
     /// <summary>
@@ -164,9 +173,7 @@ public sealed class DpopProofValidator : IDpopProofValidator
             throw new ArgumentNullException(nameof(accessToken));
         }
 
-        using var sha256 = SHA256.Create();
-        var hash = sha256.ComputeHash(Encoding.ASCII.GetBytes(accessToken));
-        return Base64UrlEncoder.Encode(hash);
+        return AgentTrustCrypto.Sha256Base64Url(Encoding.ASCII.GetBytes(accessToken));
     }
 
     private static JsonWebKey ExtractHeaderJwk(JwtSecurityToken proof)
@@ -184,36 +191,6 @@ public sealed class DpopProofValidator : IDpopProofValidator
 
     private static string? GetClaim(JwtSecurityToken proof, string name)
         => proof.Payload.TryGetValue(name, out var value) ? value?.ToString() : null;
-
-    private static bool UriMatches(string left, string right)
-    {
-        static string Normalize(string uri)
-        {
-            if (Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
-            {
-                return parsed.GetLeftPart(UriPartial.Path).TrimEnd('/');
-            }
-
-            var cut = uri.IndexOfAny(['?', '#']);
-            var path = cut >= 0 ? uri[..cut] : uri;
-            return path.TrimEnd('/');
-        }
-
-        return string.Equals(Normalize(left), Normalize(right), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool FixedTimeEquals(string? left, string? right)
-    {
-        if (left == null || right == null)
-        {
-            return false;
-        }
-
-        var leftBytes = Encoding.UTF8.GetBytes(left);
-        var rightBytes = Encoding.UTF8.GetBytes(right);
-        return leftBytes.Length == rightBytes.Length &&
-            CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
-    }
 
     private static Task<ProofValidationResult> Fail(string error, string errorCode)
         => Task.FromResult(ProofValidationResult.Failure(error, errorCode, ProofType));

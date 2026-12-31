@@ -4,7 +4,7 @@
 | ------------ | ------------------------------------------------------- |
 | Example type | Runnable demo                                           |
 | Maturity     | Preview                                                 |
-| Packages     | AgentTrust.Core, Policy, A2A, AspNetCore, OpenTelemetry |
+| Packages     | AgentTrust.Core, Policy, AspNetCore, OpenTelemetry      |
 | Requires AI  | Optional (OpenAI key for LLM variant in Phase 4)        |
 | Source       | `samples/EntraA2AReleaseSupportDemo/`                   |
 | Related      | [MCP Tool Governance Demo](mcp-tool-governance-demo.md) |
@@ -136,12 +136,12 @@ flowchart LR
 
 | #   | Scenario                   | Action                    | Result           |
 | --- | -------------------------- | ------------------------- | ---------------- |
-| 3   | Missing SD-JWT capability  | InvestigatePackageRelease | 403 Forbidden    |
+| 3   | Missing SD-JWT capability  | InvestigatePackageRelease | 401 Unauthorized |
 | 4   | Wrong package version      | InvestigatePackageRelease | 403 Forbidden    |
 | 5   | Dangerous action requested | RerunWorkflow             | Client-side deny |
 | 6   | Wrong Entra caller         | InvestigatePackageRelease | 403 Forbidden    |
-| 7   | Expired capability         | InvestigatePackageRelease | 403 Forbidden    |
-| 8   | Replayed capability token  | InvestigatePackageRelease | 403 Forbidden    |
+| 7   | Expired capability         | InvestigatePackageRelease | 401 Unauthorized |
+| 8   | Replayed capability token  | InvestigatePackageRelease | 401 Unauthorized |
 
 ---
 

@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Policy;
 
@@ -33,20 +33,12 @@ public static class AgentTrustExtensions
         ArgumentNullException.ThrowIfNull(receiptWriter);
         ArgumentNullException.ThrowIfNull(configure);
 
-        var options = new AgentTrustMiddlewareOptions
-        {
-            AgentId = "agent://default"
-        };
+        var options = new AgentTrustMiddlewareOptions();
         configure(options);
 
         var middleware = new AgentTrustMiddleware(issuer, policyEngine, receiptWriter, options);
 
-        builder.Use(async (context, next) =>
-        {
-            await middleware.InvokeAsync(context, next);
-        });
-
-        return builder;
+        return builder.Use(middleware.InvokeAsync);
     }
 
     /// <summary>
@@ -74,7 +66,8 @@ public static class AgentTrustExtensions
 
     /// <summary>
     /// Registers core agent trust services into an <see cref="IServiceCollection"/>.
-    /// Uses the types specified in <paramref name="configure"/> to register implementations.
+    /// A type set in <paramref name="configure"/> replaces an earlier registration. Services the host
+    /// registered are kept otherwise. The host also registers the <see cref="CapabilityTokenIssuer"/>.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">A delegate to configure service registration options.</param>
@@ -89,11 +82,22 @@ public static class AgentTrustExtensions
         var options = new AgentTrustServiceOptions();
         configure(options);
 
-        services.AddSingleton(typeof(INonceStore), options.NonceStoreType);
-        services.AddSingleton(typeof(IReceiptWriter), options.ReceiptWriterType);
-        services.AddSingleton(typeof(IPolicyEngine), options.PolicyEngineType);
-        services.AddSingleton<ILoggerFactory>(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        ReplaceIfSet(services, typeof(INonceStore), options.NonceStoreType);
+        ReplaceIfSet(services, typeof(IReceiptWriter), options.ReceiptWriterType);
+        ReplaceIfSet(services, typeof(IPolicyEngine), options.PolicyEngineType);
+        services.TryAddSingleton<INonceStore, MemoryNonceStore>();
+        services.TryAddSingleton<IReceiptWriter, LoggingReceiptWriter>();
+        services.TryAddSingleton<IPolicyEngine>(_ => new DefaultPolicyEngine([]));
 
         return services;
+    }
+
+    private static void ReplaceIfSet(IServiceCollection services, Type service, Type? implementation)
+    {
+        if (implementation != null)
+        {
+            services.RemoveAll(service);
+            services.AddSingleton(service, implementation);
+        }
     }
 }

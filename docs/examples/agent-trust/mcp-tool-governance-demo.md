@@ -4,7 +4,7 @@
 | ------------ | ------------------------------------------------------------------ |
 | Example type | Runnable demo                                                      |
 | Maturity     | Preview                                                            |
-| Packages     | AgentTrust.Core, Policy, Mcp, AspNetCore, A2A, OpenTelemetry       |
+| Packages     | AgentTrust.Core, Policy, Mcp, A2A, OpenTelemetry                   |
 | Requires AI  | Optional (OpenAI key for LLM variant)                              |
 | Source       | `samples/McpTrustDemo/`                                            |
 | Related      | [Agent Trust Integration](../../guides/agent-trust-integration.md) |
@@ -58,7 +58,7 @@ Each token is a standard SD-JWT containing:
 | `exp`        | Expiry (seconds to minutes)       | 30-120 seconds                          |
 | `jti`        | Unique ID for replay prevention   | UUID                                    |
 
-Only the claims the tool needs are disclosed; the rest remain cryptographically hidden via SD-JWT selective disclosure.
+The demo tokens also have a `req_bind` claim with a hash of the tool arguments. All claims are visible to the tool server: the tokens do not use selective disclosure yet.
 
 ### Five-step flow
 
@@ -73,10 +73,10 @@ graph LR
 1. **Task arrives** - The agent (LLM or scripted) determines it needs to call a tool.
 2. **Policy pre-flight** - The policy engine evaluates: _"Is agent X allowed to call tool Y with action Z?"_ If denied, the call never happens and the LLM receives an explanation.
 3. **Token minting** - `CapabilityTokenIssuer` creates a short-lived SD-JWT scoped to this exact call.
-4. **Tool invocation** - The HTTP request carries the token in a configurable header (this demo uses `Authorization` with a custom `SdJwt` scheme prefix). The server's `McpServerTrustGuard` verifies signature, issuer, audience, expiry, nonce, and tool binding.
-5. **Execute or reject** - If all checks pass, the tool executes. Otherwise the server returns 403 with a structured error.
+4. **Tool invocation** - The HTTP request carries the token in the `X-Agent-Trust-Token` header. The server's `McpServerTrustGuard` verifies signature, issuer, audience, expiry, nonce, and tool binding.
+5. **Execute or reject** - If all checks pass, the tool executes. Otherwise the server returns an error: 401 for an invalid or reused token, and 403 when the token or policy does not allow the call.
 
-> **Note on token transport:** The `SdJwt` auth scheme is a project-defined convention, not a registered IANA HTTP authentication scheme. The header name and prefix are configurable via `AgentTrustVerificationOptions.TokenHeaderName` / `TokenHeaderPrefix`. The MCP client module defaults to a custom `X-Agent-Trust-Token` header instead. Choose whatever fits your deployment (e.g., `Bearer` with a resource-server that understands SD-JWT, or a custom header for MCP metadata propagation).
+> **Note on token transport:** The capability token has its own header, because MCP uses `Authorization` for the OAuth access token.
 
 ### Dual enforcement (defense in depth)
 
@@ -104,26 +104,13 @@ Rules follow the pattern `(agent, tool, action)` with explicit deny taking prior
 - **Allow rules** grant access to specific triples, optionally with constraints (max lifetime, result limits, required disclosures)
 - **Deny rules** block access regardless of allow rules
 - **Evaluation order:** Deny first, then allow. No match = implicit deny.
+- **Delegation rules** apply only to delegated calls, and do not widen what an agent can do on its own
 
 ### Agent-to-agent delegation
 
-When an orchestrator delegates to a sub-agent, the delegation token includes:
+In scenario 8, the orchestrator gives the data analyst a token for `sql_query`. The analyst mints a narrower token for the tool server and sends both. The orchestrator's token travels in the `X-Agent-Trust-Parents` header, which is a demo convention.
 
-- The original issuer chain (who started the request)
-- Maximum delegation depth (prevents unbounded chains)
-- Scope attenuation (sub-agent can only receive equal or lesser permissions)
-
-This prevents privilege escalation through multi-hop delegation.
-
-### Why SD-JWT and not plain JWT?
-
-| Feature               | Plain JWT                   | SD-JWT Capability Token              |
-| --------------------- | --------------------------- | ------------------------------------ |
-| Selective disclosure  | All claims visible          | Only disclose what tool needs        |
-| Unlinkability         | Verifier sees full identity | Verifier sees only scoped capability |
-| Minimal data exposure | Full payload always sent    | Privacy-preserving by default        |
-
-For a complete treatment see [Agent Trust Kits](../concepts/agent-trust-kits.md).
+The server verifies both signatures, the link between the tokens, the depth, and that the second token does not exceed the first.
 
 ---
 
@@ -138,11 +125,11 @@ graph TD
         Step1 --> Step2 --> Step3
     end
 
-    Step3 -- "HTTP POST /tools/{name}<br/>Authorization: Bearer eyJ...~... (RFC 6750)" --> Step4
+    Step3 -- "HTTP POST /tools/{name}<br/>X-Agent-Trust-Token: eyJ...~" --> Step4
 
     subgraph Server["MCP Tool Server (ASP.NET Core)"]
-        Step4["4. McpServerTrustGuard:<br/>a) Verify signature (ES256 / HS256)<br/>b) Validate issuer against TrustedIssuers<br/>c) Check audience matches tool server<br/>d) Enforce replay prevention (nonce store)<br/>e) Validate tool-name matches cap.tool<br/>f) Evaluate server-side policy"]
-        Step5["5. Execute tool (if verified) or return 403"]
+        Step4["4. McpServerTrustGuard:<br/>a) Verify signature against TrustedIssuers<br/>b) Check audience and lifetime<br/>c) Match tool, action, and argument hash<br/>d) Evaluate server-side policy<br/>e) Record the token as used"]
+        Step5["5. Execute tool (if verified) or return 401 / 403"]
         Step4 --> Step5
     end
 ```
@@ -151,16 +138,16 @@ graph TD
 
 ## Demo scenarios (scripted client)
 
-| #   | Scenario                  | Agent                  | Tool                    | Result               |
-| --- | ------------------------- | ---------------------- | ----------------------- | -------------------- |
-| 1   | Authorized access         | Data Analyst           | sql_query (Read)        | HTTP 200             |
-| 2   | Authorized access         | Customer Support       | customer_lookup (Read)  | HTTP 200             |
-| 3   | Authorized access         | Code Assistant         | code_executor (Execute) | HTTP 200             |
-| 4   | Cross-boundary denial     | Data Analyst           | email_sender (Send)     | Client-side deny     |
-| 5   | Action denial             | Code Assistant         | file_browser (Delete)   | Client-side deny     |
-| 6   | Sensitive resource denial | Data Analyst           | secrets_vault (Read)    | Client-side deny     |
-| 7   | Replay attack prevention  | Data Analyst           | sql_query (reuse token) | HTTP 403             |
-| 8   | Agent-to-agent delegation | Orchestrator -> Worker | sql_query (Read)        | HTTP 200 (delegated) |
+| #   | Scenario                  | Agent                        | Tool                    | Result               |
+| --- | ------------------------- | ---------------------------- | ----------------------- | -------------------- |
+| 1   | Authorized access         | Data Analyst                 | sql_query (Read)        | HTTP 200             |
+| 2   | Authorized access         | Customer Support             | customer_lookup (Read)  | HTTP 200             |
+| 3   | Authorized access         | Code Assistant               | code_executor (Execute) | HTTP 200             |
+| 4   | Cross-boundary denial     | Data Analyst                 | email_sender (Send)     | Client-side deny     |
+| 5   | Action denial             | Code Assistant               | file_browser (Delete)   | Client-side deny     |
+| 6   | Sensitive resource denial | Data Analyst                 | secrets_vault (Read)    | Client-side deny     |
+| 7   | Replay attack prevention  | Data Analyst                 | sql_query (reuse token) | HTTP 401             |
+| 8   | Agent-to-agent delegation | Orchestrator -> Data Analyst | sql_query (Read)        | HTTP 200 (delegated) |
 
 ---
 
@@ -245,7 +232,11 @@ new PolicyBuilder()
     .Build();
 ```
 
-Policy evaluation order: explicit deny rules take priority, then allow rules must match.
+Policy evaluation order: explicit deny rules take priority, then allow rules must match. The scripted server also has a rule for delegated calls:
+
+```csharp
+.AllowDelegation("agent://orchestrator", "agent://data-analyst", 1, c => c.AllowAction("Read"))
+```
 
 ---
 
@@ -257,6 +248,7 @@ The `McpClientTrustInterceptor` handles policy evaluation and token minting:
 
 ```csharp
 var interceptor = new McpClientTrustInterceptor(
+    // Shared HS256 key for the demo only. Use one ES256 key per agent in production.
     new CapabilityTokenIssuer(signingKey, SecurityAlgorithms.HmacSha256, nonceStore),
     policyEngine,
     new McpClientTrustOptions
@@ -267,6 +259,12 @@ var interceptor = new McpClientTrustInterceptor(
             ["sql_query"] = "https://mcp-tools.enterprise.local",
             ["customer_lookup"] = "https://mcp-tools.enterprise.local"
         },
+        ToolActionMapping = new Dictionary<string, string>
+        {
+            ["sql_query"] = "Read",
+            ["customer_lookup"] = "Read"
+        },
+        BindArguments = true,
         DefaultTokenLifetime = TimeSpan.FromSeconds(60)
     });
 
@@ -274,7 +272,7 @@ var interceptor = new McpClientTrustInterceptor(
 var result = await interceptor.BeforeToolCallAsync(new McpToolCall
 {
     ToolName = "sql_query",
-    Action = "Read",
+    Arguments = arguments,
     Context = new CapabilityContext
     {
         CorrelationId = Guid.NewGuid().ToString("N"),
@@ -282,7 +280,7 @@ var result = await interceptor.BeforeToolCallAsync(new McpToolCall
     }
 });
 
-// result.Token contains the SD-JWT to attach as Authorization header
+// result.Token contains the SD-JWT to attach as X-Agent-Trust-Token header
 ```
 
 ### 2. Token verification (server side)
@@ -292,14 +290,18 @@ Per-endpoint verification with `McpServerTrustGuard`:
 ```csharp
 app.MapPost("/tools/sql_query", async (HttpContext context, McpServerTrustGuard guard) =>
 {
-    var token = context.Request.Headers["Authorization"]
-        .ToString().Replace("Bearer ", "");
-
-    var result = await guard.VerifyToolCallAsync("sql_query", token);
+    var arguments = await JsonSerializer.DeserializeAsync<JsonElement>(context.Request.Body);
+    var result = await guard.VerifyToolCallAsync(new McpToolCallRequest
+    {
+        ToolName = "sql_query",
+        Token = ReadToken(context.Request),
+        Arguments = arguments
+    });
 
     if (!result.IsValid)
-        return Results.Json(new { error = result.Error, code = result.ErrorCode },
-            statusCode: 403);
+    {
+        return Reject(result); // 401, 403, 500, or 503, depending on result.FailureKind
+    }
 
     // Execute tool...
     return Results.Ok(new { tool = "sql_query", data = "..." });
@@ -327,7 +329,7 @@ var tools = new[]
 // When LLM produces a FunctionCallContent:
 var trustResult = await toolExecutor.ExecuteAsync(
     functionCall.Name,    // tool the LLM chose
-    DeriveAction(name),   // Read/Send/Execute based on tool type
+    DeriveAction(name),   // Fixed per tool, never chosen by the LLM
     functionCall.Arguments);
 
 // Feed result (or denial) back to LLM as FunctionResultContent
@@ -339,34 +341,34 @@ messages.Add(new ChatMessage(ChatRole.Tool,
 
 ## Security properties demonstrated
 
-| Property                | How it works                                                     |
-| ----------------------- | ---------------------------------------------------------------- |
-| **Least privilege**     | Each agent/tool/action triple requires an explicit allow rule    |
-| **Time-limited tokens** | Tokens expire in 30-120 seconds (configurable per rule)          |
-| **Single-use tokens**   | `MemoryNonceStore` tracks consumed JTIs; replay returns 403      |
-| **Audience binding**    | Token `aud` must match the tool server's configured audience     |
-| **Issuer verification** | Server only accepts tokens from agents in `TrustedIssuers` map   |
-| **Tool-name binding**   | Token's `cap.tool` must match the endpoint being called          |
-| **Dual enforcement**    | Client pre-flight AND server verification (defense in depth)     |
-| **Delegation depth**    | A2A tokens are depth-limited with cryptographic hop verification |
+| Property                | How it works                                                   |
+| ----------------------- | -------------------------------------------------------------- |
+| **Least privilege**     | Each agent/tool/action triple requires an explicit allow rule  |
+| **Time-limited tokens** | Tokens expire in 30-120 seconds (configurable per rule)        |
+| **Single-use tokens**   | `MemoryNonceStore` tracks consumed tokens; replay returns 401  |
+| **Audience binding**    | Token `aud` must match the tool server's configured audience   |
+| **Issuer verification** | Server only accepts tokens from agents in `TrustedIssuers` map |
+| **Tool-name binding**   | Token's `cap.tool` must match the endpoint being called        |
+| **Dual enforcement**    | Client pre-flight AND server verification (defense in depth)   |
+| **Argument binding**    | Token carries a hash of the arguments it was minted for        |
+| **Bounded delegation**  | Server verifies the whole chain, its depth, and its scope      |
 
 ---
 
 ## Observability
 
-Both client and server emit OpenTelemetry metrics (per spec Section 24.1):
+Both client and server emit OpenTelemetry metrics:
 
-| Metric                                      | Description                |
-| ------------------------------------------- | -------------------------- |
-| `agent_trust.capability.minted`             | Tokens issued by client    |
-| `agent_trust.capability.verified`           | Tokens verified by server  |
-| `agent_trust.capability.rejected`           | Verification failures      |
-| `agent_trust.policy.evaluated`              | Total policy evaluations   |
-| `agent_trust.replay.detected`               | Replay attempts detected   |
-| `agent_trust.request_binding.failed`        | Request binding mismatches |
-| `agent_trust.mint.duration_ms`              | Token minting latency      |
-| `agent_trust.verify.duration_ms`            | Token verification latency |
-| `agent_trust.policy.evaluation_duration_ms` | Policy evaluation latency  |
+| Metric                               | Description                |
+| ------------------------------------ | -------------------------- |
+| `agent_trust.capability.minted`      | Tokens issued by client    |
+| `agent_trust.capability.verified`    | Tokens verified by server  |
+| `agent_trust.capability.rejected`    | Verification failures      |
+| `agent_trust.policy.evaluated`       | Total policy evaluations   |
+| `agent_trust.replay.detected`        | Replay attempts detected   |
+| `agent_trust.request_binding.failed` | Request binding mismatches |
+| `agent_trust.mint.duration`          | Token minting latency      |
+| `agent_trust.verify.duration`        | Token verification latency |
 
 Console exporters are enabled in the demo. In production, these route to Azure Monitor, Prometheus, or any OTLP-compatible backend.
 
@@ -379,8 +381,7 @@ Console exporters are enabled in the demo. In production, these route to Azure M
 | `SdJwt.Net.AgentTrust.Core`          | Token minting (`CapabilityTokenIssuer`) and verification (`CapabilityTokenVerifier`)      |
 | `SdJwt.Net.AgentTrust.Policy`        | Rule-based policy engine (`PolicyBuilder`, `DefaultPolicyEngine`)                         |
 | `SdJwt.Net.AgentTrust.Mcp`           | Client interceptor (`McpClientTrustInterceptor`) and server guard (`McpServerTrustGuard`) |
-| `SdJwt.Net.AgentTrust.AspNetCore`    | ASP.NET Core middleware for the tool server                                               |
-| `SdJwt.Net.AgentTrust.A2A`           | Agent-to-agent delegation                                                                 |
+| `SdJwt.Net.AgentTrust.A2A`           | Delegated tokens (`A2ADelegationIssuer`) and chain checks (`DelegationChainValidator`)    |
 | `SdJwt.Net.AgentTrust.OpenTelemetry` | Metrics instrumentation                                                                   |
 | `Microsoft.Extensions.AI.OpenAI`     | OpenAI integration via `IChatClient` (LLM variant only)                                   |
 
@@ -406,6 +407,5 @@ Console exporters are enabled in the demo. In production, these route to Azure M
 - [Demo Scenarios](demo-scenarios.md) -- scenario catalogue
 - [Agent Trust Integration Guide](../../guides/agent-trust-integration.md)
 - [Agent Trust Kits](../../concepts/agent-trust-kits.md)
-- [Agent Trust PoC Design Rationale](../../project/archive/agent-trust-poc-e2e.md) -- historical proposal
 - [SD-JWT RFC 9901](https://www.rfc-editor.org/rfc/rfc9901)
 - [Model Context Protocol](https://modelcontextprotocol.io/)

@@ -6,7 +6,7 @@ namespace SdJwt.Net.AgentTrust.Core;
 public record CapabilityClaim
 {
     /// <summary>
-    /// Target tool identifier.
+    /// Name of the tool this token is for. Verification, policy and delegation compare this value.
     /// </summary>
     public string Tool { get; set; } = string.Empty;
 
@@ -40,7 +40,8 @@ public record CapabilityClaim
     }
 
     /// <summary>
-    /// Canonical tool identifier for tool-registry binding.
+    /// Identifier of the tool in a registry. It is given to the policy and the revocation store, but never
+    /// makes the token valid for a tool other than <see cref="Tool"/>.
     /// </summary>
     public string? ToolId
     {

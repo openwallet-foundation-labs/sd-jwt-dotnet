@@ -284,9 +284,9 @@ public async Task<VerificationOutcome> EvaluateIntentAsync(
 
 - RFC 9901 (SD-JWT): <https://www.rfc-editor.org/rfc/rfc9901.html>
 - SD-JWT VC draft: <https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/>
-- OAuth Token Status List draft: <https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/>
+- OAuth Token Status List draft: <https://www.rfc-editor.org/rfc/rfc10100>
 - OpenID4VP 1.0: <https://openid.net/specs/openid-4-verifiable-presentations-1_0.html>
-- OpenID Federation 1.0: <https://openid.net/specs/openid-federation-1_0.html>
+- OpenID Federation 1.1: <https://openid.net/specs/openid-federation-1_1.html>
 - DIF Presentation Exchange v2.1.1: <https://identity.foundation/presentation-exchange/spec/v2.1.1/>
 - GDPR Article 5 principles (official text): <https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng>
 

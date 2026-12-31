@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "_comment": "Machine-readable specification version tracking. Update this file whenever a spec advances and the implementation is updated to match. Used by maintainers to spot drift between the spec files in /specs/ and the package-level tracking in MATURITY.md.",
-  "lastUpdated": "2026-05-09",
+  "lastUpdated": "2026-12-31",
   "packages": [
     {
       "package": "SdJwt.Net",
@@ -17,21 +17,20 @@
       "maturity": "Spec-Tracking",
       "spec": "draft-ietf-oauth-sd-jwt-vc",
       "specUrl": "https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/",
-      "specFile": "specs/draft-ietf-oauth-sd-jwt-vc-16.txt",
-      "implementedVersion": "draft-16 (April 24, 2026)",
-      "specExpires": "2026-10-26",
+      "specFile": "specs/draft-ietf-oauth-sd-jwt-vc-28.txt",
+      "implementedVersion": "draft-28 (November 30, 2026)",
+      "specExpires": "2027-06-03",
       "gapAnalysis": "reports/sd-jwt-vc-draft-16-gap-analysis.md",
-      "trackingNote": "Check datatracker for draft-17 publication. Update spec file, model headers, csproj, and MATURITY.md when a new draft ships."
+      "trackingNote": "Check datatracker for RFC publication. Legacy vc+sd-jwt is rejected by default and accepted through an opt-in policy."
     },
     {
       "package": "SdJwt.Net.StatusList",
       "maturity": "Spec-Tracking",
-      "spec": "draft-ietf-oauth-status-list",
-      "specUrl": "https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/",
-      "specFile": "specs/draft-ietf-oauth-status-list-20.txt",
-      "implementedVersion": "draft-20 (April 20, 2026)",
-      "specExpires": "2026-10-22",
-      "trackingNote": "Check datatracker for draft-21 publication. Update StatusListConstants.SpecificationVersion, spec file, and MATURITY.md when a new draft ships."
+      "spec": "RFC 10100",
+      "specUrl": "https://datatracker.ietf.org/doc/rfc10100/",
+      "specFile": "specs/rfc10100.txt",
+      "implementedVersion": "RFC 10100 (December 2026), JWT and CWT formats",
+      "trackingNote": "Ratified RFC. Outstanding: the mdoc package does not read or write the status element of the MSO."
     },
     {
       "package": "SdJwt.Net.Oid4Vci",
@@ -54,11 +53,11 @@
     {
       "package": "SdJwt.Net.OidFederation",
       "maturity": "Stable",
-      "spec": "OpenID Federation 1.0",
-      "specUrl": "https://openid.net/specs/openid-federation-1_0.html",
-      "specFile": "specs/openid-federation-1_0.txt",
-      "implementedVersion": "1.0 (February 17, 2026)",
-      "trackingNote": "Final specification."
+      "spec": "OpenID Federation 1.1",
+      "specUrl": "https://openid.net/specs/openid-federation-1_1.html",
+      "specFile": "specs/openid-federation-1_1.txt",
+      "implementedVersion": "1.1 (May 5, 2026)",
+      "trackingNote": "Final specification. 1.1 keeps the protocol-independent parts of 1.0 and moves the OpenID Connect parts to OpenID Federation for OpenID Connect 1.1."
     },
     {
       "package": "SdJwt.Net.PresentationExchange",

@@ -10,7 +10,7 @@ using System.Text.Json;
 namespace SdJwt.Net.OidFederation.Logic;
 
 /// <summary>
-/// Resolves and validates trust chains according to OpenID Federation 1.0.
+/// Resolves and validates trust chains according to OpenID Federation 1.1.
 /// Provides the client-side logic for validating federation entities.
 /// </summary>
 public class TrustChainResolver

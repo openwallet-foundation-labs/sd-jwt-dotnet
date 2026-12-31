@@ -275,8 +275,8 @@ Run controlled drills quarterly with these outputs:
 
 ## Public references (URLs)
 
-- OpenID Federation 1.0: <https://openid.net/specs/openid-federation-1_0.html>
-- OAuth Token Status List draft: <https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/>
+- OpenID Federation 1.1: <https://openid.net/specs/openid-federation-1_1.html>
+- OAuth Token Status List draft: <https://www.rfc-editor.org/rfc/rfc10100>
 - SD-JWT VC draft: <https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/>
 - RFC 9901 (SD-JWT): <https://www.rfc-editor.org/rfc/rfc9901.html>
 - NIST SP 800-61r3 (Incident Response Recommendations and Considerations for Cybersecurity Risk Management): <https://csrc.nist.gov/pubs/sp/800/61/r3/final>

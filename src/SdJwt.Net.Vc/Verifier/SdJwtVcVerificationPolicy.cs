@@ -8,9 +8,11 @@ namespace SdJwt.Net.Vc.Verifier;
 public class SdJwtVcVerificationPolicy
 {
     /// <summary>
-    /// Gets or sets whether legacy <c>vc+sd-jwt</c> is accepted as typ value.
+    /// Gets or sets whether the legacy <c>vc+sd-jwt</c> typ value is accepted in addition to <c>dc+sd-jwt</c>.
+    /// Default: false. SD-JWT VC draft-28 requires <c>dc+sd-jwt</c>; enable this only while migrating
+    /// Issuers whose existing credentials still carry the legacy value.
     /// </summary>
-    public bool AcceptLegacyTyp { get; set; } = true;
+    public bool AcceptLegacyTyp { get; set; } = false;
 
     /// <summary>
     /// Gets or sets an optional expected VCT value.

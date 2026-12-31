@@ -34,7 +34,7 @@ var dcqlQuery = new DcqlQuery
         new DcqlCredentialQuery
         {
             Id = "identity_credential",
-            Format = "vc+sd-jwt",
+            Format = "dc+sd-jwt",
             Meta = new SdJwtVcMeta
             {
                 VctValues = new[] { "https://credentials.example.com/identity_credential" }

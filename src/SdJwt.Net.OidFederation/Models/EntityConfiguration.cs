@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SdJwt.Net.OidFederation.Models;
 
 /// <summary>
-/// Represents an Entity Configuration JWT as defined in OpenID Federation 1.0.
+/// Represents an Entity Configuration JWT as defined in OpenID Federation 1.1.
 /// This is a self-signed statement that every federation participant must publish at /.well-known/openid-federation.
 /// </summary>
 public class EntityConfiguration
@@ -93,7 +93,7 @@ public class EntityConfiguration
     }
 
     /// <summary>
-    /// Validates the entity configuration according to OpenID Federation 1.0 requirements.
+    /// Validates the entity configuration according to OpenID Federation 1.1 requirements.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown when the configuration is invalid</exception>
     public void Validate()

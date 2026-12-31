@@ -69,7 +69,7 @@ public class StatusListManagerEnhancedTests : IDisposable
         // Arrange
         var subject = "https://example.com/status/123";
         var statusValues = new byte[] { 0, 0, 0, 0 }; // All valid initially
-        var originalToken = await _manager.CreateStatusListTokenAsync(subject, statusValues, 1);
+        var originalToken = await _manager.CreateStatusListTokenAsync(subject, statusValues, 2);
 
         var updates = new Dictionary<int, StatusType>
         {
@@ -83,6 +83,7 @@ public class StatusListManagerEnhancedTests : IDisposable
         // Assert
         updatedToken.Should().NotBeNullOrEmpty();
         updatedToken.Should().NotBe(originalToken);
+        _manager.GetCredentialStatus(StatusListManager.GetBitsFromToken(updatedToken), 3, 2).Should().Be(StatusType.Suspended);
     }
 
     [Fact]
@@ -252,7 +253,7 @@ public class StatusListManagerEnhancedTests : IDisposable
         // Arrange
         var subject = "https://example.com/status/123";
         var statusValues = new byte[] { 0, 0, 0, 0 }; // All valid initially
-        var originalToken = await _manager.CreateStatusListTokenAsync(subject, statusValues, 1);
+        var originalToken = await _manager.CreateStatusListTokenAsync(subject, statusValues, 2);
 
         var indicesToSuspend = new int[] { 1, 3 };
 
@@ -262,6 +263,7 @@ public class StatusListManagerEnhancedTests : IDisposable
         // Assert
         suspendedToken.Should().NotBeNullOrEmpty();
         suspendedToken.Should().NotBe(originalToken);
+        _manager.GetCredentialStatus(StatusListManager.GetBitsFromToken(suspendedToken), 3, 2).Should().Be(StatusType.Suspended);
     }
 
     [Fact]

@@ -38,7 +38,12 @@ public static class PresentationExchangeConstants
         /// <summary>
         /// SD-JWT Verifiable Credential format.
         /// </summary>
-        public const string SdJwtVc = "vc+sd-jwt";
+        public const string SdJwtVc = "dc+sd-jwt";
+
+        /// <summary>
+        /// Legacy SD-JWT Verifiable Credential format, accepted only when a definition asks for it.
+        /// </summary>
+        public const string SdJwtVcLegacy = "vc+sd-jwt";
 
         /// <summary>
         /// Linked Data Proof format.

@@ -11,18 +11,18 @@
                 <Authors>Thomas Tran</Authors>
                 <Title>SD-JWT Status List for .NET</Title>
                 <Description>SD-JWT Status List implementation for .NET, aligned with
-                        draft-ietf-oauth-status-list-20. Provides credential lifecycle management
+                        RFC 10100. Provides credential lifecycle management
                         including revocation, suspension, and status verification for SD-JWT VCs.
                         Ready for .NET 10.</Description>
                 <PackageTags>
-                        sd-jwt;jwt;status-list;revocation;credential-lifecycle;oauth;draft-ietf-oauth-status-list-20</PackageTags>
+                        sd-jwt;jwt;status-list;revocation;credential-lifecycle;oauth;rfc10100</PackageTags>
                 <PackageProjectUrl>https://github.com/openwallet-foundation-labs/sd-jwt-dotnet</PackageProjectUrl>
                 <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
                 <RepositoryUrl>https://github.com/openwallet-foundation-labs/sd-jwt-dotnet.git</RepositoryUrl>
                 <RepositoryType>git</RepositoryType>
                 <PackageReadmeFile>README.md</PackageReadmeFile>
                 <PackageReleaseNotes>Version 1.0.0: Production release aligned with
-                        draft-ietf-oauth-status-list-20 with
+                        RFC 10100 with
                         enhanced compression, multi-bit status support, and optimistic concurrency
                         control. Production-ready implementation with high-scale operations support.
                         Ready for .NET 10.</PackageReleaseNotes>
@@ -41,10 +41,15 @@
                 <PackageReference Include="Microsoft.Extensions.Caching.Abstractions"
                         Version="9.0.0" />
                 <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="9.0.0" />
+                <PackageReference Include="PeterO.Cbor" Version="4.5.3" />
 
         </ItemGroup>
         <ItemGroup>
                 <ProjectReference Include="..\SdJwt.Net\SdJwt.Net.csproj" />
+        </ItemGroup>
+        <ItemGroup>
+                <Compile Include="..\SdJwt.Net\Internal\BoundedHttpContent.cs" Link="Internal\BoundedHttpContent.cs" />
+                <Compile Include="..\SdJwt.Net\Internal\SigningCertificates.cs" Link="Internal\SigningCertificates.cs" />
         </ItemGroup>
         <ItemGroup>
                 <None Include="README.md" Pack="true" PackagePath="README.md" />

@@ -170,7 +170,7 @@ This tutorial uses in-memory keys and no real status endpoint. In production, ho
 
 ## Common mistakes
 
-- Omitting the `vct` claim (required by SD-JWT VC draft-16)
+- Omitting the `vct` claim (required by SD-JWT VC draft-28)
 - Confusing `SdJwt.Net.Vc` (IETF `dc+sd-jwt`) with `SdJwt.Net.VcDm` (W3C VCDM 2.0) - they implement different specifications
 
 ````

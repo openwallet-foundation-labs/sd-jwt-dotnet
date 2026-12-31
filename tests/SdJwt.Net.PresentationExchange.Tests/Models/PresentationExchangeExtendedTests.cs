@@ -600,7 +600,7 @@ public class PresentationExchangeExtendedTests
 
         // Assert
         // Use hardcoded expected formats since constants may not be available
-        var expectedFormats = new[] { "jwt", "jwt_vc", "jwt_vp", "sd-jwt", "vc+sd-jwt", "ldp", "ldp_vc", "ldp_vp" };
+        var expectedFormats = new[] { "jwt", "jwt_vc", "jwt_vp", "sd-jwt", "dc+sd-jwt", "ldp", "ldp_vc", "ldp_vp" };
         formats.Should().BeEquivalentTo(expectedFormats);
     }
 

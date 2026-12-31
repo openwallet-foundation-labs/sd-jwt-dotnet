@@ -10,7 +10,7 @@ namespace SdJwt.Net.Vc.Issuer;
 
 /// <summary>
 /// A specialized issuer for creating SD-JWT-based Verifiable Credentials (SD-JWT VCs),
-/// compliant with draft-ietf-oauth-sd-jwt-vc-16 specification.
+/// compliant with draft-ietf-oauth-sd-jwt-vc-28 specification.
 /// Note: This specification does not utilize the W3C Verifiable Credentials Data Model.
 /// </summary>
 /// <param name="signingKey">The security key to sign the SD-JWT.</param>
@@ -28,6 +28,7 @@ public class SdJwtVcIssuer(
         {
             SdJwtConstants.VctClaim,
             SdJwtConstants.VctIntegrityClaim,
+            SdJwtConstants.AkaVctsClaim,
             JwtRegisteredClaimNames.Iss,
             JwtRegisteredClaimNames.Sub,
             JwtRegisteredClaimNames.Iat,
@@ -42,6 +43,7 @@ public class SdJwtVcIssuer(
         {
             SdJwtConstants.VctClaim,
             SdJwtConstants.VctIntegrityClaim,
+            SdJwtConstants.AkaVctsClaim,
             JwtRegisteredClaimNames.Iss,
             JwtRegisteredClaimNames.Nbf,
             JwtRegisteredClaimNames.Exp,
@@ -50,7 +52,7 @@ public class SdJwtVcIssuer(
         };
 
     /// <summary>
-    /// Issues a new SD-JWT VC according to draft-ietf-oauth-sd-jwt-vc-16.
+    /// Issues a new SD-JWT VC according to draft-ietf-oauth-sd-jwt-vc-28.
     /// </summary>
     /// <param name="vctIdentifier">The verifiable credential type identifier (vct claim).</param>
     /// <param name="payload">The SD-JWT VC payload containing claims.</param>
@@ -87,6 +89,9 @@ public class SdJwtVcIssuer(
         // Set vct#integrity if provided
         if (!string.IsNullOrEmpty(payload.VctIntegrity))
             jwtPayload["vct#integrity"] = payload.VctIntegrity;
+
+        if (payload.AkaVcts != null)
+            jwtPayload[SdJwtConstants.AkaVctsClaim] = payload.AkaVcts;
 
         // Add standard JWT claims that cannot be selectively disclosed
         if (!string.IsNullOrEmpty(payload.Issuer))
@@ -213,7 +218,7 @@ public class SdJwtVcIssuer(
     }
 
     /// <summary>
-    /// Validates the SD-JWT VC payload according to draft-ietf-oauth-sd-jwt-vc-16.
+    /// Validates the SD-JWT VC payload according to draft-ietf-oauth-sd-jwt-vc-28.
     /// </summary>
     private static void ValidateSdJwtVcPayload(SdJwtVcPayload payload, string vctIdentifier)
     {
@@ -224,6 +229,16 @@ public class SdJwtVcIssuer(
         // Validate VCT identifier is a Collision-Resistant Name (RFC7515 Section 2)
         if (!IsValidCollisionResistantName(vctIdentifier))
             throw new ArgumentException($"VCT identifier '{vctIdentifier}' is not a valid Collision-Resistant Name");
+
+        if (payload.AkaVcts != null)
+        {
+            if (payload.AkaVcts.Length == 0)
+                throw new ArgumentException("aka_vcts must not be empty when present");
+            if (payload.AkaVcts.Contains(vctIdentifier, StringComparer.Ordinal))
+                throw new ArgumentException("aka_vcts must not contain the vct value");
+            if (!payload.AkaVcts.All(IsValidCollisionResistantName))
+                throw new ArgumentException("aka_vcts values must be valid Collision-Resistant Names");
+        }
 
         // Validate confirmation method if present
         if (payload.Confirmation != null)

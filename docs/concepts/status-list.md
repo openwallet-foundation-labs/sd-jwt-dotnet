@@ -101,6 +101,8 @@ When issuing a credential, include a `status` claim:
 
 ### 2. Status list token structure
 
+RFC 10100 defines two formats with the same content: JWT, shown here, and CWT (`statuslist+cwt`), which is binary and suits COSE-based credentials. An ecosystem profile decides which one to use. In `SdJwt.Net.StatusList`, set `StatusListOptions.TokenFormat` to match. See the [package README](../../src/SdJwt.Net.StatusList/README.md) for CWT examples.
+
 The status endpoint returns a signed JWT (`statuslist+jwt`):
 
 **Header:**

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
@@ -30,6 +29,11 @@ public class JwtVcIssuerSigningKeyResolverOptions
     /// Gets or sets the maximum JWKS response size in bytes.
     /// </summary>
     public int MaxJwksResponseBytes { get; set; } = 512 * 1024;
+
+    /// <summary>
+    /// Gets or sets whether the JWKS may be retrieved from localhost or private addresses. Default: false.
+    /// </summary>
+    public bool AllowPrivateHosts { get; set; } = false;
 
     /// <summary>
     /// Gets or sets a value indicating whether the JWT header <c>alg</c> must match JWK <c>alg</c> when present.
@@ -77,22 +81,16 @@ public class JwtVcIssuerSigningKeyResolver(
             throw new SecurityTokenException("Issuer metadata 'jwks_uri' must be an absolute HTTPS URL.");
         }
 
-        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK)
+        byte[] payload;
+        try
         {
-            throw new SecurityTokenException($"JWKS endpoint returned HTTP {(int)response.StatusCode}.");
+            payload = await RemoteDocumentClient.GetAsync(
+                _httpClient, uri, "application/json", _options.MaxJwksResponseBytes, _options.AllowPrivateHosts,
+                "JWKS", cancellationToken).ConfigureAwait(false);
         }
-
-        var contentType = response.Content.Headers.ContentType?.MediaType;
-        if (!string.Equals(contentType, "application/json", StringComparison.OrdinalIgnoreCase))
+        catch (InvalidOperationException ex)
         {
-            throw new SecurityTokenException("JWKS endpoint must return application/json.");
-        }
-
-        var payload = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-        if (payload.Length > _options.MaxJwksResponseBytes)
-        {
-            throw new SecurityTokenException("JWKS response exceeds configured size limit.");
+            throw new SecurityTokenException(ex.Message, ex);
         }
 
         var json = Encoding.UTF8.GetString(payload);

@@ -171,9 +171,9 @@ public interface ICredentialFormatPlugin
 
 **Built-in plugins**:
 
-| Plugin                | Format ID   | Handles                                                                       |
-| --------------------- | ----------- | ----------------------------------------------------------------------------- |
-| `SdJwtVcFormatPlugin` | `dc+sd-jwt` | SD-JWT Verifiable Credentials (legacy format ID `vc+sd-jwt` is also accepted) |
+| Plugin                | Format ID   | Handles                                                                      |
+| --------------------- | ----------- | ---------------------------------------------------------------------------- |
+| `SdJwtVcFormatPlugin` | `dc+sd-jwt` | SD-JWT Verifiable Credentials (credentials stored as `vc+sd-jwt` still work) |
 
 ### Protocol adapters
 

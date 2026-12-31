@@ -160,6 +160,23 @@ public class GenericWalletTests
         result.Should().BeSameAs(pluginMock.Object);
     }
 
+    [Theory]
+    [InlineData("dc+sd-jwt", "vc+sd-jwt")]
+    [InlineData("vc+sd-jwt", "dc+sd-jwt")]
+    public void GetFormatPluginById_WithSdJwtVcAlias_ReturnsPlugin(string registered, string requested)
+    {
+        // Arrange
+        var pluginMock = new Mock<ICredentialFormatPlugin>();
+        pluginMock.Setup(p => p.FormatId).Returns(registered);
+        _wallet.RegisterFormatPlugin(pluginMock.Object);
+
+        // Act
+        var result = _wallet.GetFormatPluginById(requested);
+
+        // Assert
+        result.Should().BeSameAs(pluginMock.Object);
+    }
+
     [Fact]
     public void GetFormatPluginById_WithNonExistingFormat_ReturnsNull()
     {

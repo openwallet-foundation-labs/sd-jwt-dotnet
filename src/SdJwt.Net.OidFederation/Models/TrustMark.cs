@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SdJwt.Net.OidFederation.Models;
 
 /// <summary>
-/// Represents a Trust Mark as defined in OpenID Federation 1.0.
+/// Represents a Trust Mark as defined in OpenID Federation 1.1.
 /// Trust Marks are assertions about an entity's compliance with specific policies or standards.
 /// </summary>
 public class TrustMark
@@ -90,7 +90,7 @@ public class TrustMark
     }
 
     /// <summary>
-    /// Validates the trust mark according to OpenID Federation 1.0 requirements.
+    /// Validates the trust mark according to OpenID Federation 1.1 requirements.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown when the trust mark is invalid</exception>
     public void Validate()

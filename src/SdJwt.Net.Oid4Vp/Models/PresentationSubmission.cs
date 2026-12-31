@@ -35,7 +35,7 @@ public class PresentationSubmission
     /// <param name="id">Unique identifier for this submission</param>
     /// <param name="definitionId">ID of the presentation definition</param>
     /// <param name="inputDescriptorId">ID of the input descriptor</param>
-    /// <param name="format">Format of the credential (e.g., "vc+sd-jwt")</param>
+    /// <param name="format">Format of the credential (e.g., "dc+sd-jwt")</param>
     /// <param name="path">Path to the credential in the VP token array</param>
     /// <returns>A new PresentationSubmission instance</returns>
     public static PresentationSubmission CreateSingle(

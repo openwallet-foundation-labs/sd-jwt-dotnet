@@ -10,7 +10,7 @@ using Xunit;
 namespace SdJwt.Net.StatusList.Tests;
 
 /// <summary>
-/// Basic tests for Status List compliance with draft-ietf-oauth-status-list-20.
+/// Basic tests for Status List compliance with RFC 10100.
 /// </summary>
 public class StatusListComplianceTests : TestBase
 {

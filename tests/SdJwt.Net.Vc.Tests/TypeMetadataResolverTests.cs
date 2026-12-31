@@ -185,7 +185,7 @@ public class TypeMetadataResolverTests : TestBase
     }
 
     [Fact]
-    public async Task TypeMetadataResolver_ValidatesSvgIdPattern()
+    public async Task TypeMetadataResolver_IgnoresInvalidClaimSvgId()
     {
         var vct = "https://types.example.com/pid";
         var metadataJson = $$"""
@@ -202,11 +202,13 @@ public class TypeMetadataResolverTests : TestBase
         });
         var resolver = new TypeMetadataResolver(httpClient);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveAsync(vct));
+        var result = await resolver.ResolveAsync(vct);
+
+        Assert.All(result.Metadata.Claims!, claim => Assert.Null(claim.SvgId));
     }
 
     [Fact]
-    public async Task TypeMetadataResolver_ValidatesSvgIdUniqueness()
+    public async Task TypeMetadataResolver_IgnoresDuplicateClaimSvgIds()
     {
         var vct = "https://types.example.com/pid";
         var metadataJson = $$"""
@@ -224,7 +226,9 @@ public class TypeMetadataResolverTests : TestBase
         });
         var resolver = new TypeMetadataResolver(httpClient);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveAsync(vct));
+        var result = await resolver.ResolveAsync(vct);
+
+        Assert.All(result.Metadata.Claims!, claim => Assert.Null(claim.SvgId));
     }
 
     [Fact]
@@ -292,7 +296,7 @@ public class TypeMetadataResolverTests : TestBase
     }
 
     [Fact]
-    public async Task TypeMetadataResolver_RequiresLabelInClaimDisplay()
+    public async Task TypeMetadataResolver_IgnoresClaimDisplayWithoutLabel()
     {
         var vct = "https://types.example.com/pid";
         var metadataJson = $$"""
@@ -314,7 +318,9 @@ public class TypeMetadataResolverTests : TestBase
         });
         var resolver = new TypeMetadataResolver(httpClient);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveAsync(vct));
+        var result = await resolver.ResolveAsync(vct);
+
+        Assert.All(result.Metadata.Claims!, claim => Assert.Null(claim.Display));
     }
 
     [Fact]

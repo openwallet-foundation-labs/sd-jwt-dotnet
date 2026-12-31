@@ -340,8 +340,8 @@ Standards (trust, credentials, status, and request semantics)
 
 - SD-JWT (RFC 9901): <https://www.rfc-editor.org/rfc/rfc9901.html>
 - SD-JWT VC (IETF OAuth WG): <https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/>
-- Token Status List (IETF OAuth WG): <https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/>
-- OpenID Federation 1.0 (Final): <https://openid.net/specs/openid-federation-1_0.html>
+- Token Status List (IETF OAuth WG): <https://www.rfc-editor.org/rfc/rfc10100>
+- OpenID Federation 1.1 (Final): <https://openid.net/specs/openid-federation-1_1.html>
 - OpenID Federation 1.0 final approval notice (Feb 17, 2026): <https://openid.net/openid-federation-1-0-final-specification-approved/>
 - OpenID4VC High Assurance Interoperability Profile 1.0: <https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html>
 - Presentation Exchange v2.1.1 (DIF): <https://identity.foundation/presentation-exchange/spec/v2.1.1/>

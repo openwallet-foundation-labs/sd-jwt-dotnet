@@ -52,8 +52,19 @@ public class FormatConstraints
     /// Gets or sets the constraints for SD-JWT Verifiable Credential format.
     /// Optional. Used for SD-JWT based Verifiable Credentials.
     /// </summary>
-    [JsonPropertyName("vc+sd-jwt")]
+    [JsonPropertyName("dc+sd-jwt")]
     public SdJwtFormatConstraints? SdJwtVc
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Gets or sets the constraints for the legacy <c>vc+sd-jwt</c> format identifier.
+    /// Optional. When present, SD-JWT VC credentials are accepted under both identifiers.
+    /// </summary>
+    [JsonPropertyName("vc+sd-jwt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SdJwtFormatConstraints? SdJwtVcLegacy
     {
         get; set;
     }
@@ -100,6 +111,7 @@ public class FormatConstraints
         JwtVp?.Validate();
         SdJwt?.Validate();
         SdJwtVc?.Validate();
+        SdJwtVcLegacy?.Validate();
         Ldp?.Validate();
         LdpVc?.Validate();
         LdpVp?.Validate();
@@ -118,7 +130,7 @@ public class FormatConstraints
     public bool HasAnyFormat()
     {
         return Jwt != null || JwtVc != null || JwtVp != null ||
-               SdJwt != null || SdJwtVc != null ||
+               SdJwt != null || SdJwtVc != null || SdJwtVcLegacy != null ||
                Ldp != null || LdpVc != null || LdpVp != null;
     }
 
@@ -138,8 +150,10 @@ public class FormatConstraints
             formats.Add(PresentationExchangeConstants.Formats.JwtVp);
         if (SdJwt != null)
             formats.Add(PresentationExchangeConstants.Formats.SdJwt);
-        if (SdJwtVc != null)
+        if (SdJwtVc != null || SdJwtVcLegacy != null)
             formats.Add(PresentationExchangeConstants.Formats.SdJwtVc);
+        if (SdJwtVcLegacy != null)
+            formats.Add(PresentationExchangeConstants.Formats.SdJwtVcLegacy);
         if (Ldp != null)
             formats.Add(PresentationExchangeConstants.Formats.Ldp);
         if (LdpVc != null)
@@ -163,7 +177,8 @@ public class FormatConstraints
             PresentationExchangeConstants.Formats.JwtVc => JwtVc != null,
             PresentationExchangeConstants.Formats.JwtVp => JwtVp != null,
             PresentationExchangeConstants.Formats.SdJwt => SdJwt != null,
-            PresentationExchangeConstants.Formats.SdJwtVc => SdJwtVc != null,
+            PresentationExchangeConstants.Formats.SdJwtVc => SdJwtVc != null || SdJwtVcLegacy != null,
+            PresentationExchangeConstants.Formats.SdJwtVcLegacy => SdJwtVcLegacy != null,
             PresentationExchangeConstants.Formats.Ldp => Ldp != null,
             PresentationExchangeConstants.Formats.LdpVc => LdpVc != null,
             PresentationExchangeConstants.Formats.LdpVp => LdpVp != null,

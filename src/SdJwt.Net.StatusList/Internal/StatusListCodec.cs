@@ -1,4 +1,5 @@
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Internal;
 using System.IO.Compression;
 
 namespace SdJwt.Net.StatusList.Internal;
@@ -20,11 +21,12 @@ internal static class StatusListCodec
 
     /// <summary>
     /// Decodes a base64url-encoded compressed byte array into status values.
+    /// Lists received from other parties need <paramref name="maxDecompressedBytes"/> because a small token can expand to a very large list.
     /// </summary>
-    public static async Task<byte[]> DecodeAsync(string encodedList, int bits)
+    public static async Task<byte[]> DecodeAsync(string encodedList, int bits, int maxDecompressedBytes = int.MaxValue)
     {
         var compressedBytes = Base64UrlEncoder.DecodeBytes(encodedList);
-        var decompressedBytes = await DecompressAsync(compressedBytes);
+        var decompressedBytes = await DecompressAsync(compressedBytes, maxDecompressedBytes);
         return UnpackStatusValues(decompressedBytes, bits);
     }
 
@@ -111,19 +113,19 @@ internal static class StatusListCodec
 #endif
     }
 
-    private static async Task<byte[]> DecompressAsync(byte[] compressedBytes)
+    private static async Task<byte[]> DecompressAsync(byte[] compressedBytes, int maxBytes)
     {
         try
         {
-            return await DecompressZlibAsync(compressedBytes);
+            return await DecompressZlibAsync(compressedBytes, maxBytes);
         }
         catch (InvalidDataException)
         {
-            return await DecompressDeflateAsync(compressedBytes);
+            return await DecompressDeflateAsync(compressedBytes, maxBytes);
         }
     }
 
-    private static async Task<byte[]> DecompressZlibAsync(byte[] compressedBytes)
+    private static async Task<byte[]> DecompressZlibAsync(byte[] compressedBytes, int maxBytes)
     {
         using var input = new MemoryStream(compressedBytes);
 #if NET6_0_OR_GREATER
@@ -139,18 +141,14 @@ internal static class StatusListCodec
             new MemoryStream(compressedBytes, 2, compressedBytes.Length - 6),
             CompressionMode.Decompress);
 #endif
-        using var output = new MemoryStream();
-        await zlib.CopyToAsync(output);
-        return output.ToArray();
+        return await BoundedHttpContent.ReadAsync(zlib, maxBytes, "Decompressed Status List");
     }
 
-    private static async Task<byte[]> DecompressDeflateAsync(byte[] compressedBytes)
+    private static async Task<byte[]> DecompressDeflateAsync(byte[] compressedBytes, int maxBytes)
     {
         using var input = new MemoryStream(compressedBytes);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        await deflate.CopyToAsync(output);
-        return output.ToArray();
+        return await BoundedHttpContent.ReadAsync(deflate, maxBytes, "Decompressed Status List");
     }
 
 #if !NET6_0_OR_GREATER

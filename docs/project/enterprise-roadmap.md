@@ -25,10 +25,10 @@ Core specifications are covered by 2,500+ xUnit tests:
 | Package                              | Specification       | Version   | Maturity      | Delivery Status |
 | ------------------------------------ | ------------------- | --------- | ------------- | --------------- |
 | `SdJwt.Net`                          | RFC 9901 (SD-JWT)   | Final     | Stable        | Implemented     |
-| `SdJwt.Net.Vc`                       | SD-JWT VC           | draft-16  | Spec-tracking | Implemented     |
+| `SdJwt.Net.Vc`                       | SD-JWT VC           | draft-28  | Spec-tracking | Implemented     |
 | `SdJwt.Net.VcDm`                     | W3C VCDM 2.0        | 2.0       | Stable        | Implemented     |
 | `SdJwt.Net.SiopV2`                   | SIOPv2              | draft-13  | Spec-tracking | Implemented     |
-| `SdJwt.Net.StatusList`               | Token Status List   | draft-20  | Spec-tracking | Implemented     |
+| `SdJwt.Net.StatusList`               | Token Status List   | RFC 10100 | Spec-tracking | Implemented     |
 | `SdJwt.Net.Oid4Vci`                  | OpenID4VCI          | 1.0 Final | Stable        | Implemented     |
 | `SdJwt.Net.Oid4Vci.AspNetCore`       | OpenID4VCI Server   | 1.0 Final | Reference     | Implemented     |
 | `SdJwt.Net.Oid4Vp`                   | OpenID4VP           | 1.0       | Stable        | Implemented     |
@@ -56,7 +56,7 @@ Core specifications are covered by 2,500+ xUnit tests:
 | **Security**       | CSPRNG for random generation         | Pass   | `RandomNumberGenerator` used for all entropy              |
 | **Security**       | Replay attack prevention             | Pass   | Nonce and `iat` freshness validation enforced             |
 | **Spec alignment** | RFC 9901 alignment                   | Pass   | Internal gap analysis completed, all issues remediated    |
-| **Spec alignment** | SD-JWT VC draft-16 alignment         | Pass   | Internal gap analysis completed, all issues remediated    |
+| **Spec alignment** | SD-JWT VC draft-28 alignment         | Pass   | Internal gap analysis completed, all issues remediated    |
 | **Spec alignment** | OpenID4VC suite alignment            | Pass   | Internal gap analysis completed, all issues remediated    |
 | **Quality**        | Zero compiler warnings               | Pass   | `TreatWarningsAsErrors=true` enforced                     |
 | **Quality**        | XML documentation on all public APIs | Pass   | `GenerateDocumentationFile=true`                          |
@@ -98,12 +98,12 @@ Strict specification alignment for all JWT-based credential flows.
 | Deliverable                          | Maturity      | Status      |
 | ------------------------------------ | ------------- | ----------- |
 | RFC 9901 strict alignment            | Stable        | Implemented |
-| SD-JWT VC draft-16 alignment         | Spec-tracking | Implemented |
-| Status List draft-20 support         | Spec-tracking | Implemented |
+| SD-JWT VC draft-28 alignment         | Spec-tracking | Implemented |
+| Status List RFC 10100 support        | Spec-tracking | Implemented |
 | OpenID4VCI 1.0 Final implementation  | Stable        | Implemented |
 | OpenID4VP 1.0 implementation         | Stable        | Implemented |
 | DIF PEX v2.1.1 implementation        | Stable        | Implemented |
-| OpenID Federation 1.0 implementation | Stable        | Implemented |
+| OpenID Federation 1.1 implementation | Stable        | Implemented |
 | HAIP 1.0 profile validation          | Stable        | Implemented |
 
 ### Phase 2: ISO mDL/mdoc Support -- Implemented
@@ -321,12 +321,12 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for detailed guidelines.
 | Specification     | Location                                                                                                                    | Version   |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- | --------- |
 | RFC 9901 (SD-JWT) | [specs/rfc9901.txt](../specs/rfc9901.txt)                                                                                   | Final     |
-| SD-JWT VC         | [specs/draft-ietf-oauth-sd-jwt-vc-16.txt](../specs/draft-ietf-oauth-sd-jwt-vc-16.txt)                                       | draft-16  |
-| Token Status List | [Token Status List](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/)                                         | draft-20  |
+| SD-JWT VC         | [specs/draft-ietf-oauth-sd-jwt-vc-28.txt](../specs/draft-ietf-oauth-sd-jwt-vc-28.txt)                                       | draft-28  |
+| Token Status List | [Token Status List](https://www.rfc-editor.org/rfc/rfc10100)                                                                | RFC 10100 |
 | OpenID4VCI        | [specs/openid-4-verifiable-credential-issuance-1_0-final.md](../specs/openid-4-verifiable-credential-issuance-1_0-final.md) | 1.0 Final |
 | OpenID4VP         | [specs/openid-4-verifiable-presentations-1_0.md](../specs/openid-4-verifiable-presentations-1_0.md)                         | 1.0       |
 | DIF PEX           | [specs/presentation-exchange 2.1.1.md](../specs/presentation-exchange%202.1.1.md)                                           | v2.1.1    |
-| OpenID Federation | [specs/openid-federation-1_0.txt](../specs/openid-federation-1_0.txt)                                                       | 1.0       |
+| OpenID Federation | [specs/openid-federation-1_1.txt](../specs/openid-federation-1_1.txt)                                                       | 1.0       |
 | HAIP              | [specs/openid4vc-haip-1_0.txt](../specs/openid4vc-haip-1_0.txt)                                                             | 1.0       |
 | ISO 18013-5       | External (ISO purchase required)                                                                                            | 2021      |
 | eIDAS 2.0         | External (EU Official Journal)                                                                                              | 2024/1183 |

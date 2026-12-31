@@ -64,10 +64,10 @@ jobs:
           declare -A ecosystem_packages=(
             ["SdJwt.Net"]="Core SD-JWT functionality with RFC 9901 compliance"
             ["SdJwt.Net.Vc"]="Verifiable Credentials with draft-ietf-oauth-sd-jwt-vc-13"
-            ["SdJwt.Net.StatusList"]="Credential lifecycle management with draft-ietf-oauth-status-list-13"
+            ["SdJwt.Net.StatusList"]="Credential lifecycle management with RFC 10100"
             ["SdJwt.Net.Oid4Vci"]="Credential issuance with OpenID4VCI 1.0"
             ["SdJwt.Net.Oid4Vp"]="Presentation protocols with OpenID4VP 1.0"
-            ["SdJwt.Net.OidFederation"]="Trust infrastructure with OpenID Federation 1.0"
+            ["SdJwt.Net.OidFederation"]="Trust infrastructure with OpenID Federation 1.1"
             ["SdJwt.Net.PresentationExchange"]="Intelligent credential selection with DIF PE v2.1.1"
             ["SdJwt.Net.HAIP"]="High assurance compliance with HAIP 1.0"
           )
@@ -315,7 +315,7 @@ jobs:
             ["SdJwt.Net.StatusList"]="Credential lifecycle management"
             ["SdJwt.Net.Oid4Vci"]="Credential issuance with OpenID4VCI 1.0"
             ["SdJwt.Net.Oid4Vp"]="Presentation protocols with OpenID4VP 1.0"
-            ["SdJwt.Net.OidFederation"]="Trust infrastructure with OpenID Federation 1.0"
+            ["SdJwt.Net.OidFederation"]="Trust infrastructure with OpenID Federation 1.1"
             ["SdJwt.Net.PresentationExchange"]="Intelligent credential selection with DIF PE v2.1.1"
             ["SdJwt.Net.HAIP"]="High assurance compliance with HAIP 1.0"
           )

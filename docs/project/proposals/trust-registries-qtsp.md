@@ -11,7 +11,7 @@
 | **Package**        | `SdJwt.Net.Trust` (new - abstractions only)                                                          |
 | **New package?**   | Yes - shared contracts, orchestration, cache policy, and result models only                          |
 | **Public API?**    | Yes                                                                                                  |
-| **Specifications** | [OpenID Federation 1.0](https://openid.net/specs/openid-federation-1_0.html), ISO 18013-5, eIDAS 2.0 |
+| **Specifications** | [OpenID Federation 1.1](https://openid.net/specs/openid-federation-1_1.html), ISO 18013-5, eIDAS 2.0 |
 
 ---
 

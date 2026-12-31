@@ -75,12 +75,12 @@ dotnet run
 
 ### **Credential Formats, Status & Assurance Profiles**
 
-| Package                                                        | Release        | Specification                                                                                             | Status            |
-| -------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- | ----------------- |
-| **[SdJwt.Net.Vc](src/SdJwt.Net.Vc/README.md)**                 | NuGet (MinVer) | [draft-ietf-oauth-sd-jwt-vc-16](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/)             | **Spec-Tracking** |
-| **[SdJwt.Net.StatusList](src/SdJwt.Net.StatusList/README.md)** | NuGet (MinVer) | [draft-ietf-oauth-status-list-20](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/)         | **Spec-Tracking** |
-| **[SdJwt.Net.VcDm](src/SdJwt.Net.VcDm/README.md)**             | NuGet (MinVer) | [W3C VCDM 2.0](https://www.w3.org/TR/vc-data-model-2.0/)                                                  | **Stable**        |
-| **[SdJwt.Net.HAIP](src/SdJwt.Net.HAIP/README.md)**             | NuGet (MinVer) | [HAIP 1.0](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-sd-jwt-vc-1_0.html) | **Profile**       |
+| Package                                                        | Release        | Specification                                                                                   | Status            |
+| -------------------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ----------------- |
+| **[SdJwt.Net.Vc](src/SdJwt.Net.Vc/README.md)**                 | NuGet (MinVer) | [draft-ietf-oauth-sd-jwt-vc-28](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/)   | **Spec-Tracking** |
+| **[SdJwt.Net.StatusList](src/SdJwt.Net.StatusList/README.md)** | NuGet (MinVer) | [RFC 10100](https://www.rfc-editor.org/rfc/rfc10100)                                            | **Spec-Tracking** |
+| **[SdJwt.Net.VcDm](src/SdJwt.Net.VcDm/README.md)**             | NuGet (MinVer) | [W3C VCDM 2.0](https://www.w3.org/TR/vc-data-model-2.0/)                                        | **Stable**        |
+| **[SdJwt.Net.HAIP](src/SdJwt.Net.HAIP/README.md)**             | NuGet (MinVer) | [HAIP 1.0](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html) | **Profile**       |
 
 ### **OpenID Identity Protocols**
 
@@ -94,7 +94,7 @@ dotnet run
 
 | Package                                                                            | Release        | Specification                                                                    | Status     |
 | ---------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------- | ---------- |
-| **[SdJwt.Net.OidFederation](src/SdJwt.Net.OidFederation/README.md)**               | NuGet (MinVer) | [OpenID Federation 1.0](https://openid.net/specs/openid-federation-1_0.html)     | **Stable** |
+| **[SdJwt.Net.OidFederation](src/SdJwt.Net.OidFederation/README.md)**               | NuGet (MinVer) | [OpenID Federation 1.1](https://openid.net/specs/openid-federation-1_1.html)     | **Stable** |
 | **[SdJwt.Net.PresentationExchange](src/SdJwt.Net.PresentationExchange/README.md)** | NuGet (MinVer) | [DIF PEX v2.1.1](https://identity.foundation/presentation-exchange/spec/v2.1.1/) | **Stable** |
 
 ### **ISO Credential Formats**
@@ -127,6 +127,10 @@ Preview implementations of emerging patterns for Agent Trust and bounded delegat
 | **[SdJwt.Net.AgentTrust.Mcp](src/SdJwt.Net.AgentTrust.Mcp/README.md)**                     | NuGet (MinVer) | MCP trust interceptor and guard              | **Preview** |
 | **[SdJwt.Net.AgentTrust.A2A](src/SdJwt.Net.AgentTrust.A2A/README.md)**                     | NuGet (MinVer) | Agent-to-agent delegation chains             | **Preview** |
 
+## Upgrade Notes
+
+The next release contains breaking changes. Verifiers reject the legacy `vc+sd-jwt` type by default, and metadata is no longer fetched from private addresses unless you allow it. See [Migrating from vc+sd-jwt](docs/guides/migrating-legacy-sd-jwt-vc-type.md).
+
 ## Key Features
 
 ### Enterprise Security
@@ -147,7 +151,7 @@ Preview implementations of emerging patterns for Agent Trust and bounded delegat
 
 ### Standards-Aligned
 
-- **IETF Standards and Drafts**: RFC 9901, SD-JWT VC draft-16, and Token Status List draft-20
+- **IETF Standards and Drafts**: RFC 9901, SD-JWT VC draft-28, and Token Status List, RFC 10100
 - **OpenID Foundation**: OpenID4VCI, OpenID4VP, Federation, HAIP
 - **W3C**: Verifiable Credentials data model compatibility
 - **DIF**: Presentation Exchange v2.1.1

@@ -9,7 +9,7 @@ namespace SdJwt.Net.Wallet.Formats;
 public interface ICredentialFormatPlugin
 {
     /// <summary>
-    /// Format identifier (e.g., "vc+sd-jwt", "mso_mdoc").
+    /// Format identifier (e.g., "dc+sd-jwt", "mso_mdoc").
     /// </summary>
     string FormatId
     {

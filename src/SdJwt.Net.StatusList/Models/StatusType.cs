@@ -1,7 +1,7 @@
 namespace SdJwt.Net.StatusList.Models;
 
 /// <summary>
-/// Represents the standard Status Types as defined in draft-ietf-oauth-status-list-20.
+/// Represents the standard Status Types as defined in RFC 10100.
 /// </summary>
 public enum StatusType
 {

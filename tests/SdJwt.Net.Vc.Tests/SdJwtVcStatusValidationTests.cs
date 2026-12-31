@@ -84,7 +84,7 @@ public class SdJwtVcStatusValidationTests : TestBase
         var statusManager = new StatusListManager(IssuerSigningKey, IssuerSigningAlgorithm);
         var statusListToken = await statusManager.CreateStatusListTokenAsync(
             statusListUri,
-            new byte[] { 255 }, // ensure first status entries are invalid/revoked
+            new byte[] { 1, 1, 1, 1, 1, 1, 1, 1 }, // ensure first status entries are invalid/revoked
             bits: 1,
             issuer: TrustedIssuer);
 

@@ -141,7 +141,7 @@ public class HybridStatusResult
 public enum StatusCheckMethod
 {
     /// <summary>
-    /// Status List Token per draft-ietf-oauth-status-list.
+    /// Status List Token per RFC 10100.
     /// </summary>
     StatusList,
 

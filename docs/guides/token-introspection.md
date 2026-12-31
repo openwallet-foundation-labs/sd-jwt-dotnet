@@ -2,7 +2,7 @@
 
 | Field                | Value                                                           |
 | -------------------- | --------------------------------------------------------------- |
-| **Package maturity** | Spec-tracking (Token Status List draft-20)                      |
+| **Package maturity** | Spec-tracking (Token Status List, RFC 10100)                    |
 | **Code status**      | Runnable package APIs with illustrative hybrid-checker wiring   |
 | **Related concept**  | [Verifiable Credentials](../concepts/verifiable-credentials.md) |
 
@@ -190,4 +190,4 @@ The implementation follows RFC 7662 (OAuth 2.0 Token Introspection) with support
 
 - [Managing Revocation with Status Lists](managing-revocation.md)
 - [RFC 7662 - OAuth 2.0 Token Introspection](https://tools.ietf.org/html/rfc7662)
-- [Token Status List Specification](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/)
+- [Token Status List Specification](https://www.rfc-editor.org/rfc/rfc10100)

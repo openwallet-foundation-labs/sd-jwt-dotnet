@@ -73,20 +73,20 @@ public static class SdJwtConstants
     /// </summary>
     public const string SdJwtSuffix = "+sd-jwt";
 
-    // SD-JWT VC Constants (draft-ietf-oauth-sd-jwt-vc-16)
+    // SD-JWT VC Constants (draft-ietf-oauth-sd-jwt-vc-28)
     /// <summary>
-    /// Type value for SD-JWT VC header (draft-ietf-oauth-sd-jwt-vc-16).
+    /// Type value for SD-JWT VC header (draft-ietf-oauth-sd-jwt-vc-28).
     /// </summary>
     public const string SdJwtVcTypeName = "dc+sd-jwt";
 
     /// <summary>
-    /// Legacy type value for SD-JWT VC header (for transition period)
-    /// Verifiers should accept both dc+sd-jwt and vc+sd-jwt
+    /// Legacy type value for SD-JWT VC header, used by drafts published before November 2024.
+    /// Verifiers reject it by default and accept it only through an explicit opt-in.
     /// </summary>
     public const string SdJwtVcLegacyTypeName = "vc+sd-jwt";
 
     /// <summary>
-    /// Media type for SD-JWT VC content (draft-ietf-oauth-sd-jwt-vc-16).
+    /// Media type for SD-JWT VC content (draft-ietf-oauth-sd-jwt-vc-28).
     /// </summary>
     public const string SdJwtVcMediaType = "application/dc+sd-jwt";
 
@@ -100,7 +100,12 @@ public static class SdJwtConstants
     /// </summary>
     public const string VctIntegrityClaim = "vct#integrity";
 
-    // Status List Constants (draft-ietf-oauth-status-list-20)
+    /// <summary>
+    /// The claim name for additional types of an SD-JWT VC, used for type matching.
+    /// </summary>
+    public const string AkaVctsClaim = "aka_vcts";
+
+    // Status List Constants (RFC 10100)
     /// <summary>
     /// Type value for Status List Token header
     /// </summary>

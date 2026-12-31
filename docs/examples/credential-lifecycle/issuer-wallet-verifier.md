@@ -6,7 +6,7 @@
 | Maturity  | Stable                                                                                       |
 | Runnable  | Conceptual (paste into a console app)                                                        |
 | Packages  | SdJwt.Net, SdJwt.Net.Vc, SdJwt.Net.Oid4Vci, SdJwt.Net.Oid4Vp, SdJwt.Net.PresentationExchange |
-| Standards | RFC 9901, SD-JWT VC draft-16, OpenID4VCI 1.0, OpenID4VP 1.0, DIF PEX v2.1.1                  |
+| Standards | RFC 9901, SD-JWT VC draft-28, OpenID4VCI 1.0, OpenID4VP 1.0, DIF PEX v2.1.1                  |
 
 This example walks through a complete credential lifecycle:
 

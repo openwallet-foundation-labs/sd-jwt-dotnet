@@ -10,8 +10,8 @@
                 <FileVersion>1.0.0.0</FileVersion>
                 <PackageId>SdJwt.Net.OidFederation</PackageId>
                 <Authors>Thomas Tran</Authors>
-                <Title>OpenID Federation 1.0 for .NET</Title>
-                <Description>A .NET library for OpenID Federation 1.0 specification implementation.
+                <Title>OpenID Federation 1.1 for .NET</Title>
+                <Description>A .NET library for OpenID Federation 1.1 specification implementation.
                         Provides trust chain validation, entity configuration management, and
                         federation metadata support for SD-JWT ecosystems. Ready for .NET 10.</Description>
                 <PackageTags>
@@ -21,7 +21,7 @@
                 <RepositoryUrl>https://github.com/openwallet-foundation-labs/sd-jwt-dotnet.git</RepositoryUrl>
                 <RepositoryType>git</RepositoryType>
                 <PackageReadmeFile>README.md</PackageReadmeFile>
-                <PackageReleaseNotes>Version 1.0.0: Complete OpenID Federation 1.0 implementation
+                <PackageReleaseNotes>Version 1.0.0: Complete OpenID Federation 1.1 implementation
                         with trust chain validation, entity configuration management, recursive
                         validation, and comprehensive security features. Ready for .NET 10.</PackageReleaseNotes>
                 <GeneratePackageOnBuild>true</GeneratePackageOnBuild>

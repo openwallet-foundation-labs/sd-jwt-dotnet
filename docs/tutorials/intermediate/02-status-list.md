@@ -101,7 +101,7 @@ var statusValues = new byte[100000];
 var statusListToken = await statusManager.CreateStatusListTokenAsync(
     subject: "https://issuer.example.com/.well-known/status/1",
     statusValues: statusValues,
-    bits: 1,
+    bits: 2, // 1 bit can only hold Valid and Invalid; Suspended needs at least 2
     issuer: "https://issuer.example.com");
 
 // Host at: https://issuer.example.com/.well-known/status/1

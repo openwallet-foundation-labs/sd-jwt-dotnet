@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Models;
+using SdJwt.Net.Serialization;
 using SdJwt.Net.Vc.Metadata;
 using SdJwt.Net.Vc.Models;
 using SdJwt.Net.Verifier;
@@ -10,7 +12,7 @@ using System.Text.Json;
 namespace SdJwt.Net.Vc.Verifier;
 
 /// <summary>
-/// Represents the result of a successful SD-JWT VC verification according to draft-ietf-oauth-sd-jwt-vc-16.
+/// Represents the result of a successful SD-JWT VC verification according to draft-ietf-oauth-sd-jwt-vc-28.
 /// </summary>
 public record SdJwtVcVerificationResult(
     ClaimsPrincipal ClaimsPrincipal,
@@ -20,7 +22,7 @@ public record SdJwtVcVerificationResult(
 
 /// <summary>
 /// A specialized verifier for SD-JWT-based Verifiable Credentials (SD-JWT VCs) that extends the base SD-JWT verification
-/// with VC-specific validation logic according to draft-ietf-oauth-sd-jwt-vc-16.
+/// with VC-specific validation logic according to draft-ietf-oauth-sd-jwt-vc-28.
 /// Note: This specification does not utilize the W3C Verifiable Credentials Data Model.
 /// </summary>
 /// <param name="issuerKeyProvider">A function that resolves the Issuer's public key based on the unverified SD-JWT header/payload.</param>
@@ -29,6 +31,18 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
 {
     private readonly SdVerifier _baseSdVerifier = new(issuerKeyProvider);
     private readonly ILogger? _logger = logger;
+
+    private static readonly string[] NonDisclosableClaimNames =
+    {
+        SdJwtConstants.VctClaim,
+        SdJwtConstants.VctIntegrityClaim,
+        SdJwtConstants.AkaVctsClaim,
+        JwtRegisteredClaimNames.Iss,
+        JwtRegisteredClaimNames.Nbf,
+        JwtRegisteredClaimNames.Exp,
+        SdJwtConstants.CnfClaim,
+        SdJwtConstants.StatusClaim
+    };
 
     /// <summary>
     /// Initializes a verifier with a metadata-based issuer signing key resolver.
@@ -73,7 +87,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
     }
 
     /// <summary>
-    /// Verifies an SD-JWT VC according to draft-ietf-oauth-sd-jwt-vc-16 and returns a strongly-typed verification result.
+    /// Verifies an SD-JWT VC according to draft-ietf-oauth-sd-jwt-vc-28 and returns a strongly-typed verification result.
     /// </summary>
     /// <param name="presentation">The presentation string from the Holder.</param>
     /// <param name="validationParameters">Token validation parameters to apply to the main SD-JWT.</param>
@@ -94,7 +108,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
         SdJwtVcVerificationPolicy? verificationPolicy = null,
         CancellationToken cancellationToken = default)
     {
-        _logger?.LogInformation("Starting SD-JWT VC verification according to draft-ietf-oauth-sd-jwt-vc-16");
+        _logger?.LogInformation("Starting SD-JWT VC verification according to draft-ietf-oauth-sd-jwt-vc-28");
         verificationPolicy ??= new SdJwtVcVerificationPolicy();
 
         // Use the base verifier for core SD-JWT verification
@@ -115,71 +129,40 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
             throw new InvalidOperationException("Base SD-JWT verification returned null result.");
         }
 
-        // Validate typ header
-        // We need to parse the header from the presentation string (first part)
-        var parts = presentation.Split('.');
-        if (parts.Length > 0)
-        {
-            try
-            {
-                var headerJson = Base64UrlEncoder.Decode(parts[0]);
-                using var doc = JsonDocument.Parse(headerJson);
-                if (doc.RootElement.TryGetProperty("typ", out var typElement))
-                {
-                    var typ = typElement.GetString();
-                    var allowedTypValues = verificationPolicy.AcceptLegacyTyp
-                        ? new[] { SdJwtConstants.SdJwtVcTypeName, SdJwtConstants.SdJwtVcLegacyTypeName }
-                        : new[] { SdJwtConstants.SdJwtVcTypeName };
-                    if (!allowedTypValues.Contains(typ, StringComparer.Ordinal))
-                    {
-                        throw new SecurityTokenException($"Invalid typ header: '{typ}'. Expected '{string.Join("' or '", allowedTypValues)}'.");
-                    }
-                }
-                else
-                {
-                    // typ is REQUIRED for SD-JWT VC
-                    throw new SecurityTokenException("Missing required 'typ' header.");
-                }
-            }
-            catch (Exception ex) when (ex is not SecurityTokenException)
-            {
-                _logger?.LogWarning(ex, "Failed to parse header for typ validation");
-                // If we can't parse the header, we should fail validation
-                throw new SecurityTokenException("Invalid JWT header format - cannot validate typ claim.", ex);
-            }
-        }
+        ValidateTypHeader(presentation, verificationPolicy);
+
+        var compactPresentation = presentation;
 
         // Extract and validate required VCT claim
         var vctClaim = baseResult.ClaimsPrincipal.FindFirst("vct")?.Value
             ?? throw new SecurityTokenException("Missing required 'vct' claim in SD-JWT VC.");
 
-        // Validate required iss claim
-        if (!baseResult.ClaimsPrincipal.HasClaim(c => c.Type == JwtRegisteredClaimNames.Iss))
-        {
-            throw new SecurityTokenException("Missing required 'iss' claim in SD-JWT VC.");
-        }
+        ValidateIssuerSignedClaims(compactPresentation, baseResult.ClaimsPrincipal);
+        var akaVcts = ReadAkaVcts(baseResult.ClaimsPrincipal, vctClaim);
 
         _logger?.LogDebug("Found vct claim: {VctClaim}", vctClaim);
 
         // Validate expected VCT type if provided
         var effectiveExpectedVct = !string.IsNullOrEmpty(expectedVctType) ? expectedVctType : verificationPolicy.ExpectedVctType;
-        if (!string.IsNullOrEmpty(effectiveExpectedVct) && vctClaim != effectiveExpectedVct)
+        if (!string.IsNullOrEmpty(effectiveExpectedVct) && vctClaim != effectiveExpectedVct &&
+            akaVcts?.Contains(effectiveExpectedVct, StringComparer.Ordinal) != true)
             throw new SecurityTokenException($"Expected VCT type '{effectiveExpectedVct}' but found '{vctClaim}'");
 
         // Validate VCT integrity if present and required
         if (validateTypeIntegrity)
         {
-            await ValidateTypeMetadataAsync(vctClaim, baseResult.ClaimsPrincipal, verificationPolicy, cancellationToken).ConfigureAwait(false);
+            await ValidateTypeMetadataAsync(compactPresentation, vctClaim, baseResult.ClaimsPrincipal, verificationPolicy, cancellationToken).ConfigureAwait(false);
         }
         else if (verificationPolicy.RequireTypeMetadata)
         {
-            await ValidateTypeMetadataAsync(vctClaim, baseResult.ClaimsPrincipal, verificationPolicy, cancellationToken).ConfigureAwait(false);
+            await ValidateTypeMetadataAsync(compactPresentation, vctClaim, baseResult.ClaimsPrincipal, verificationPolicy, cancellationToken).ConfigureAwait(false);
         }
 
         // Parse the SD-JWT VC payload from claims
         var sdJwtVcPayload = ParseSdJwtVcPayload(baseResult.ClaimsPrincipal, vctClaim);
+        sdJwtVcPayload.AkaVcts = akaVcts;
 
-        // Validate SD-JWT VC structure according to draft-16
+        // Validate SD-JWT VC structure according to draft-28
         ValidateSdJwtVc(sdJwtVcPayload, vctClaim);
         await ValidateStatusAsync(sdJwtVcPayload, verificationPolicy, cancellationToken).ConfigureAwait(false);
 
@@ -189,7 +172,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
     }
 
     /// <summary>
-    /// Verifies an SD-JWT VC in JSON serialization format according to draft-ietf-oauth-sd-jwt-vc-16.
+    /// Verifies an SD-JWT VC in JSON serialization format according to draft-ietf-oauth-sd-jwt-vc-28.
     /// </summary>
     /// <param name="jsonSerialization">The SD-JWT VC in JWS JSON Serialization format.</param>
     /// <param name="validationParameters">Token validation parameters.</param>
@@ -222,27 +205,29 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
             throw new InvalidOperationException("Base SD-JWT verification returned null result.");
         }
 
+        var compactPresentation = ToCompactPresentation(jsonSerialization);
+        ValidateTypHeader(compactPresentation, verificationPolicy);
+
         // Extract and validate VCT claim
         var vctClaim = baseResult.ClaimsPrincipal.FindFirst("vct")?.Value
             ?? throw new SecurityTokenException("Missing required 'vct' claim in SD-JWT VC.");
 
-        // Validate required iss claim
-        if (!baseResult.ClaimsPrincipal.HasClaim(c => c.Type == JwtRegisteredClaimNames.Iss))
-        {
-            throw new SecurityTokenException("Missing required 'iss' claim in SD-JWT VC.");
-        }
+        ValidateIssuerSignedClaims(compactPresentation, baseResult.ClaimsPrincipal);
+        var akaVcts = ReadAkaVcts(baseResult.ClaimsPrincipal, vctClaim);
 
         var effectiveExpectedVct = !string.IsNullOrEmpty(expectedVctType) ? expectedVctType : verificationPolicy.ExpectedVctType;
-        if (!string.IsNullOrEmpty(effectiveExpectedVct) && vctClaim != effectiveExpectedVct)
+        if (!string.IsNullOrEmpty(effectiveExpectedVct) && vctClaim != effectiveExpectedVct &&
+            akaVcts?.Contains(effectiveExpectedVct, StringComparer.Ordinal) != true)
             throw new SecurityTokenException($"Expected VCT type '{effectiveExpectedVct}' but found '{vctClaim}'");
 
         if (validateTypeIntegrity || verificationPolicy.RequireTypeMetadata)
         {
-            await ValidateTypeMetadataAsync(vctClaim, baseResult.ClaimsPrincipal, verificationPolicy, cancellationToken).ConfigureAwait(false);
+            await ValidateTypeMetadataAsync(compactPresentation, vctClaim, baseResult.ClaimsPrincipal, verificationPolicy, cancellationToken).ConfigureAwait(false);
         }
 
         // Parse and validate payload
         var sdJwtVcPayload = ParseSdJwtVcPayload(baseResult.ClaimsPrincipal, vctClaim);
+        sdJwtVcPayload.AkaVcts = akaVcts;
         ValidateSdJwtVc(sdJwtVcPayload, vctClaim);
         await ValidateStatusAsync(sdJwtVcPayload, verificationPolicy, cancellationToken).ConfigureAwait(false);
 
@@ -252,7 +237,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
     }
 
     /// <summary>
-    /// Verifies an SD-JWT VC in the context of an OID4VP presentation according to draft-ietf-oauth-sd-jwt-vc-16.
+    /// Verifies an SD-JWT VC in the context of an OID4VP presentation according to draft-ietf-oauth-sd-jwt-vc-28.
     /// This method includes additional validations specific to OID4VP flows such as nonce and audience validation.
     /// </summary>
     /// <param name="presentation">The presentation string from the Holder.</param>
@@ -376,7 +361,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
     }
 
     /// <summary>
-    /// Parses the SD-JWT VC payload from the claims principal according to draft-16 structure.
+    /// Parses the SD-JWT VC payload from the claims principal according to draft-28 structure.
     /// </summary>
     private SdJwtVcPayload ParseSdJwtVcPayload(ClaimsPrincipal claimsPrincipal, string vctClaim)
     {
@@ -427,6 +412,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
                 {
             "vct",
             "vct#integrity",
+            SdJwtConstants.AkaVctsClaim,
             JwtRegisteredClaimNames.Iss,
             JwtRegisteredClaimNames.Sub,
             JwtRegisteredClaimNames.Iat,
@@ -471,11 +457,11 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
     }
 
     /// <summary>
-    /// Validates the SD-JWT VC payload according to draft-ietf-oauth-sd-jwt-vc-16.
+    /// Validates the SD-JWT VC payload according to draft-ietf-oauth-sd-jwt-vc-28.
     /// </summary>
     private void ValidateSdJwtVc(SdJwtVcPayload payload, string vctClaim)
     {
-        _logger?.LogDebug("Validating SD-JWT VC payload structure according to draft-ietf-oauth-sd-jwt-vc-16");
+        _logger?.LogDebug("Validating SD-JWT VC payload structure according to draft-ietf-oauth-sd-jwt-vc-28");
 
         // VCT claim is required and must be a Collision-Resistant Name
         if (string.IsNullOrWhiteSpace(vctClaim))
@@ -560,7 +546,125 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
         return null;
     }
 
+    /// <summary>
+    /// Checks the rules for registered claims that can only be seen in the issuer-signed JWT: which claims
+    /// must not be selectively disclosable, and that the Issuer is identified by <c>iss</c> or <c>x5c</c>.
+    /// </summary>
+    private static void ValidateIssuerSignedClaims(string presentation, ClaimsPrincipal claimsPrincipal)
+    {
+        var parts = presentation.Split('.');
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(parts[1]));
+
+        foreach (var claimName in NonDisclosableClaimNames)
+        {
+            if (payload.RootElement.TryGetProperty(claimName, out var value))
+            {
+                if (ContainsDigest(value))
+                    throw new SecurityTokenException($"Claim '{claimName}' must not contain selectively disclosable subclaims.");
+            }
+            else if (claimsPrincipal.HasClaim(c => c.Type == claimName))
+            {
+                throw new SecurityTokenException($"Claim '{claimName}' must not be selectively disclosed.");
+            }
+        }
+
+        if (claimsPrincipal.HasClaim(c => c.Type == JwtRegisteredClaimNames.Iss))
+            return;
+
+        using var header = JsonDocument.Parse(Base64UrlEncoder.Decode(parts[0]));
+        if (!header.RootElement.TryGetProperty(JwtHeaderParameterNames.X5c, out _))
+            throw new SecurityTokenException("SD-JWT VC must identify its issuer with an 'iss' claim or an 'x5c' header.");
+    }
+
+    private static bool ContainsDigest(JsonElement element)
+    {
+        return element.ValueKind switch
+        {
+            JsonValueKind.Object => element.EnumerateObject().Any(p =>
+                p.NameEquals(SdJwtConstants.SdClaim) || p.NameEquals("...") || ContainsDigest(p.Value)),
+            JsonValueKind.Array => element.EnumerateArray().Any(ContainsDigest),
+            _ => false
+        };
+    }
+
+    private static string[]? ReadAkaVcts(ClaimsPrincipal claimsPrincipal, string vctClaim)
+    {
+        var json = claimsPrincipal.FindFirst(SdJwtConstants.AkaVctsClaim)?.Value;
+        if (json == null)
+            return null;
+
+        string[]? values;
+        try
+        {
+            values = JsonSerializer.Deserialize<string[]>(json);
+        }
+        catch (JsonException ex)
+        {
+            throw new SecurityTokenException("aka_vcts must be an array of strings.", ex);
+        }
+
+        if (values == null || values.Length == 0)
+            throw new SecurityTokenException("aka_vcts must be a non-empty array.");
+        if (values.Contains(vctClaim, StringComparer.Ordinal))
+            throw new SecurityTokenException("aka_vcts must not contain the vct value.");
+        if (!values.All(IsValidCollisionResistantName))
+            throw new SecurityTokenException("aka_vcts values must be valid Collision-Resistant Names.");
+
+        return values;
+    }
+
+    private void ValidateTypHeader(string compactPresentation, SdJwtVcVerificationPolicy verificationPolicy)
+    {
+        string? typ;
+        try
+        {
+            using var header = JsonDocument.Parse(Base64UrlEncoder.Decode(compactPresentation.Split('.')[0]));
+            typ = header.RootElement.TryGetProperty("typ", out var typElement) ? typElement.GetString() : null;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to parse header for typ validation");
+            throw new SecurityTokenException("Invalid JWT header format - cannot validate typ header.", ex);
+        }
+
+        if (typ == null)
+        {
+            throw new SecurityTokenException("Missing required 'typ' header.");
+        }
+
+        if (string.Equals(typ, SdJwtConstants.SdJwtVcTypeName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (!string.Equals(typ, SdJwtConstants.SdJwtVcLegacyTypeName, StringComparison.Ordinal))
+        {
+            throw new SecurityTokenException($"Invalid typ header: '{typ}'. Expected '{SdJwtConstants.SdJwtVcTypeName}'.");
+        }
+
+        if (!verificationPolicy.AcceptLegacyTyp)
+        {
+            throw new SecurityTokenException(
+                $"Legacy typ header '{typ}' is not accepted. Expected '{SdJwtConstants.SdJwtVcTypeName}'. " +
+                "Legacy credentials can be accepted during migration through the verification policy.");
+        }
+
+        _logger?.LogWarning("Accepted legacy typ header {Typ}; the Issuer should migrate to {CurrentTyp}", typ, SdJwtConstants.SdJwtVcTypeName);
+    }
+
+    private static string ToCompactPresentation(string jsonSerialization)
+    {
+        var flattened = JsonSerializer.Deserialize<SdJwtJsonSerialization>(jsonSerialization, SdJwtConstants.DefaultJsonSerializerOptions);
+        if (!string.IsNullOrEmpty(flattened?.Signature))
+            return SdJwtJsonSerializer.FromFlattenedJsonSerialization(flattened);
+
+        var general = JsonSerializer.Deserialize<SdJwtGeneralJsonSerialization>(jsonSerialization, SdJwtConstants.DefaultJsonSerializerOptions)
+            ?? throw new SecurityTokenException("Unable to parse JWS JSON Serialization.");
+        return SdJwtJsonSerializer.FromGeneralJsonSerialization(general);
+    }
+
     private static async Task ValidateTypeMetadataAsync(
+        string presentation,
         string vctClaim,
         ClaimsPrincipal claimsPrincipal,
         SdJwtVcVerificationPolicy verificationPolicy,
@@ -590,6 +694,10 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
         {
             throw new SecurityTokenException("vct#integrity validation failed.");
         }
+
+        ClaimMetadataValidator.Validate(
+            presentation,
+            resolution.EffectiveClaims ?? resolution.Metadata.Claims ?? Array.Empty<ClaimMetadata>());
     }
 
     private static async Task ValidateStatusAsync(

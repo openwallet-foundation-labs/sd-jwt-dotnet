@@ -38,7 +38,6 @@ public sealed class SdJwtVcVpFormatValidator : IVpFormatValidator
             return VpFormatValidationResult.Failed("dc+sd-jwt presentation must be a non-empty string.");
         }
 
-        var expectedVct = (query.Meta as SdJwtVcMeta)?.VctValues?.FirstOrDefault();
         var validationParameters = context.ValidationParameters ?? new TokenValidationParameters
         {
             ValidateIssuer = false,
@@ -50,14 +49,19 @@ public sealed class SdJwtVcVpFormatValidator : IVpFormatValidator
 
         try
         {
-            await _verifier.VerifyAsync(
+            var result = await _verifier.VerifyAsync(
                 presentationString,
                 validationParameters,
                 context.RequireCryptographicHolderBinding ? context.KeyBindingValidationParameters : null,
                 context.RequireCryptographicHolderBinding ? context.ExpectedNonce : null,
-                expectedVct,
-                verificationPolicy: new SdJwtVcVerificationPolicy { AcceptLegacyTyp = true },
+                verificationPolicy: new SdJwtVcVerificationPolicy { AcceptLegacyTyp = context.AcceptLegacySdJwtVcTyp },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            if (query.Meta is SdJwtVcMeta { VctValues.Length: > 0 } meta &&
+                !meta.MatchesType(result.VerifiableCredentialType, result.SdJwtVcPayload.AkaVcts))
+            {
+                return VpFormatValidationResult.Failed("Credential type does not match any of the requested vct_values.");
+            }
         }
         catch (Exception ex)
         {

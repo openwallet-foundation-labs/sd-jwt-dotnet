@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SdJwt.Net.Vc.Models;
 
 /// <summary>
-/// Represents the rendering metadata for a credential type as defined in draft-ietf-oauth-sd-jwt-vc-16 Section 4.5.1.
+/// Represents the rendering metadata for a credential type as defined in draft-ietf-oauth-sd-jwt-vc-28 Section 5.5.1.
 /// Contains both simple display metadata and SVG template references for rendering credentials.
 /// </summary>
 public class RenderingMetadata
@@ -57,7 +57,7 @@ public class SimpleRenderingMetadata
     /// <summary>
     /// Gets or sets the background image for the credential type.
     /// Optional. Contains URI and optional integrity hash for the credential's background image.
-    /// Note: unlike logos, background images do not carry alt_text per draft-ietf-oauth-sd-jwt-vc-16 Section 4.5.1.1.2.
+    /// Note: unlike logos, background images do not carry alt_text per draft-ietf-oauth-sd-jwt-vc-28 Section 5.5.1.1.2.
     /// </summary>
     [JsonPropertyName("background_image")]
 #if NET6_0_OR_GREATER
@@ -96,7 +96,7 @@ public class SimpleRenderingMetadata
 }
 
 /// <summary>
-/// Represents a background image reference for a credential type per draft-ietf-oauth-sd-jwt-vc-16 Section 4.5.1.1.2.
+/// Represents a background image reference for a credential type per draft-ietf-oauth-sd-jwt-vc-28 Section 5.5.1.1.2.
 /// Background images carry only a URI and optional integrity hash — no alt_text.
 /// </summary>
 public class BackgroundImageMetadata
@@ -130,7 +130,7 @@ public class BackgroundImageMetadata
 
 /// <summary>
 /// Represents a logo image reference with optional integrity hash and alt text.
-/// Used for logo images in simple rendering metadata per draft-ietf-oauth-sd-jwt-vc-16 Section 4.5.1.1.1.
+/// Used for logo images in simple rendering metadata per draft-ietf-oauth-sd-jwt-vc-28 Section 5.5.1.1.1.
 /// </summary>
 public class LogoMetadata
 {

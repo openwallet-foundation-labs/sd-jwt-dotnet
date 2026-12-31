@@ -82,7 +82,7 @@ Each concept page in this documentation focuses on one part of that lifecycle. I
 
 | Pillar                         | What It Means                                                                                                      |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| **Standards-Aligned Coverage** | RFC 9901, OpenID4VCI/VP 1.0, DIF PEX v2.1.1, OpenID Federation 1.0, HAIP 1.0, ISO 18013-5, plus tracked drafts     |
+| **Standards-Aligned Coverage** | RFC 9901, OpenID4VCI/VP 1.0, DIF PEX v2.1.1, OpenID Federation 1.1, HAIP 1.0, ISO 18013-5, plus tracked drafts     |
 | **Enterprise Security**        | HAIP Final flow/profile validation, algorithm enforcement, constant-time operations, replay prevention, zero-trust |
 | **Maturity-Labeled Packages**  | Stable, Spec-Tracking, Profile, Reference, and Preview classifications in [MATURITY.md](../MATURITY.md)            |
 | **Full Credential Lifecycle**  | Issuance, presentation, revocation, trust resolution, status checking, wallet storage                              |
@@ -142,12 +142,12 @@ flowchart LR
 
 ### Core
 
-| Package                                                         | Specification              | Status        |
-| --------------------------------------------------------------- | -------------------------- | ------------- |
-| [`SdJwt.Net`](../src/SdJwt.Net/README.md)                       | RFC 9901 (SD-JWT)          | Stable        |
-| [`SdJwt.Net.Vc`](../src/SdJwt.Net.Vc/README.md)                 | SD-JWT VC draft-16         | Spec-Tracking |
-| [`SdJwt.Net.StatusList`](../src/SdJwt.Net.StatusList/README.md) | Token Status List draft-20 | Spec-Tracking |
-| [`SdJwt.Net.VcDm`](../src/SdJwt.Net.VcDm/README.md)             | W3C VCDM 2.0               | Stable        |
+| Package                                                         | Specification                | Status        |
+| --------------------------------------------------------------- | ---------------------------- | ------------- |
+| [`SdJwt.Net`](../src/SdJwt.Net/README.md)                       | RFC 9901 (SD-JWT)            | Stable        |
+| [`SdJwt.Net.Vc`](../src/SdJwt.Net.Vc/README.md)                 | SD-JWT VC draft-28           | Spec-Tracking |
+| [`SdJwt.Net.StatusList`](../src/SdJwt.Net.StatusList/README.md) | Token Status List, RFC 10100 | Spec-Tracking |
+| [`SdJwt.Net.VcDm`](../src/SdJwt.Net.VcDm/README.md)             | W3C VCDM 2.0                 | Stable        |
 
 ### Protocols
 
@@ -157,7 +157,7 @@ flowchart LR
 | [`SdJwt.Net.Oid4Vp`](../src/SdJwt.Net.Oid4Vp/README.md)                             | OpenID4VP 1.0 + DC API | Stable        |
 | [`SdJwt.Net.SiopV2`](../src/SdJwt.Net.SiopV2/README.md)                             | SIOPv2 draft 13        | Spec-Tracking |
 | [`SdJwt.Net.PresentationExchange`](../src/SdJwt.Net.PresentationExchange/README.md) | DIF PEX v2.1.1         | Stable        |
-| [`SdJwt.Net.OidFederation`](../src/SdJwt.Net.OidFederation/README.md)               | OpenID Federation 1.0  | Stable        |
+| [`SdJwt.Net.OidFederation`](../src/SdJwt.Net.OidFederation/README.md)               | OpenID Federation 1.1  | Stable        |
 
 ### Profiles and formats
 

@@ -17,7 +17,7 @@ public class InputDescriptorMapping
 
     /// <summary>
     /// Gets or sets the format of the credential.
-    /// REQUIRED. The format identifier (e.g., "vc+sd-jwt").
+    /// REQUIRED. The format identifier (e.g., "dc+sd-jwt").
     /// </summary>
     [JsonPropertyName("format")]
     public string Format { get; set; } = string.Empty;

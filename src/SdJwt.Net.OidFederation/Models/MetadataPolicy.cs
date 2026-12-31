@@ -172,7 +172,7 @@ public class MetadataPolicyRules
 }
 
 /// <summary>
-/// Common metadata policy operators as defined in OpenID Federation 1.0.
+/// Common metadata policy operators as defined in OpenID Federation 1.1.
 /// </summary>
 public static class PolicyOperators
 {

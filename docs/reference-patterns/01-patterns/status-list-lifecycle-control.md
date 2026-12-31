@@ -25,9 +25,9 @@ Manages credential lifecycle through a compact, privacy-preserving status list. 
 
 ## Package roles
 
-| Package                | Role                                                                        |
-| ---------------------- | --------------------------------------------------------------------------- |
-| `SdJwt.Net.StatusList` | Status list creation, update, and verification (Token Status List draft-20) |
+| Package                | Role                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `SdJwt.Net.StatusList` | Status list creation, update, and verification (Token Status List, RFC 10100) |
 
 ## Application responsibility
 

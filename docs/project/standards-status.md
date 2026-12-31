@@ -10,13 +10,13 @@
 | --------------------- | --------------------------------- | -------------------- | -------------------------------- | ---------------- | ----------------------------------------------------------- |
 | Core SD-JWT           | RFC 9901                          | RFC                  | `SdJwt.Net`                      | Stable           | Core selective disclosure, presentation, and verification   |
 | SD-JWT VC             | SD-JWT VC                         | Active IETF draft    | `SdJwt.Net.Vc`                   | Spec-Tracking    | API may follow draft changes                                |
-| Token Status List     | OAuth Status List                 | Active IETF draft    | `SdJwt.Net.StatusList`           | Spec-Tracking    | Status, revocation, suspension, and freshness checks        |
+| Token Status List     | RFC 10100                         | RFC                  | `SdJwt.Net.StatusList`           | Spec-Tracking    | JWT and CWT formats implemented                             |
 | W3C VCDM              | Verifiable Credentials Data Model | W3C Recommendation   | `SdJwt.Net.VcDm`                 | Stable           | Typed models and serializers                                |
 | OID4VCI               | OpenID4VCI 1.0                    | OpenID Final         | `SdJwt.Net.Oid4Vci`              | Stable           | OAuth-protected credential issuance                         |
 | OID4VP                | OpenID4VP 1.0                     | OpenID Final         | `SdJwt.Net.Oid4Vp`               | Stable           | Presentation protocol and DC API support                    |
 | SIOPv2                | Self-Issued OP v2                 | OpenID draft         | `SdJwt.Net.SiopV2`               | Spec-Tracking    | Subject-signed ID token helpers                             |
 | Presentation Exchange | DIF PEX v2.1.1                    | DIF Final            | `SdJwt.Net.PresentationExchange` | Stable           | Credential query and selection                              |
-| OpenID Federation     | OpenID Federation 1.0             | OpenID Final         | `SdJwt.Net.OidFederation`        | Stable           | Trust chain resolution                                      |
+| OpenID Federation     | OpenID Federation 1.1             | OpenID Final         | `SdJwt.Net.OidFederation`        | Stable           | Trust chain resolution                                      |
 | HAIP                  | OpenID4VC HAIP 1.0                | OpenID Final profile | `SdJwt.Net.HAIP`                 | Profile          | Validates declared profile capabilities and policy switches |
 | mdoc                  | ISO 18013-5                       | ISO standard         | `SdJwt.Net.Mdoc`                 | Stable           | Mobile document format                                      |
 | Wallet infrastructure | Project reference design          | Reference            | `SdJwt.Net.Wallet`               | Reference        | Not a standalone consumer wallet                            |

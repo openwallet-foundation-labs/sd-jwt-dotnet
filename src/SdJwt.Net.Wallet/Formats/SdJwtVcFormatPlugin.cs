@@ -10,19 +10,19 @@ using System.Text.Json.Nodes;
 namespace SdJwt.Net.Wallet.Formats;
 
 /// <summary>
-/// Format plugin for SD-JWT VC credential format (vc+sd-jwt).
+/// Format plugin for SD-JWT VC credential format (dc+sd-jwt).
 /// </summary>
 public class SdJwtVcFormatPlugin : ICredentialFormatPlugin
 {
     /// <summary>
     /// JWT header type for SD-JWT VC.
     /// </summary>
-    private const string SdJwtVcHeaderType = "vc+sd-jwt";
+    private const string SdJwtVcHeaderType = SdJwtConstants.SdJwtVcTypeName;
 
     /// <summary>
     /// MIME type for SD-JWT VC format.
     /// </summary>
-    public const string MimeType = "application/vc+sd-jwt";
+    public const string MimeType = "application/dc+sd-jwt";
 
     /// <inheritdoc/>
     public string FormatId => SdJwtVcHeaderType;
@@ -279,8 +279,8 @@ public class SdJwtVcFormatPlugin : ICredentialFormatPlugin
             var jwtPart = credential.Split('~')[0];
             var jwt = new JwtSecurityToken(jwtPart);
 
-            // Check if the header type is vc+sd-jwt
-            if (jwt.Header.Typ == SdJwtVcHeaderType)
+            // Legacy vc+sd-jwt credentials remain readable by the holder; verifiers decide whether to accept them
+            if (jwt.Header.Typ is SdJwtVcHeaderType or SdJwtConstants.SdJwtVcLegacyTypeName)
             {
                 return true;
             }

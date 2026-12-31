@@ -43,7 +43,7 @@ public class ConstantsAndModelsCoverageTests
     [Fact]
     public void Formats_SdJwtVcConstant_HasCorrectValue()
     {
-        Assert.Equal("vc+sd-jwt", PresentationExchangeConstants.Formats.SdJwtVc);
+        Assert.Equal("dc+sd-jwt", PresentationExchangeConstants.Formats.SdJwtVc);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public class ConstantsAndModelsCoverageTests
         Assert.Contains("jwt_vc", all);
         Assert.Contains("jwt_vp", all);
         Assert.Contains("sd-jwt", all);
-        Assert.Contains("vc+sd-jwt", all);
+        Assert.Contains("dc+sd-jwt", all);
         Assert.Contains("ldp", all);
         Assert.Contains("ldp_vc", all);
         Assert.Contains("ldp_vp", all);

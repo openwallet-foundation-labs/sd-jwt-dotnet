@@ -45,7 +45,9 @@ dotnet add package SdJwt.Net.Wallet
 
 ```csharp
 using SdJwt.Net.Wallet;
+using SdJwt.Net.Vc.Metadata;
 using SdJwt.Net.Wallet.Core;
+using SdJwt.Net.Wallet.Formats;
 using SdJwt.Net.Wallet.Storage;
 using SdJwt.Net.Wallet.Protocols;
 using SdJwt.Net.Wallet.Attestation;
@@ -62,9 +64,14 @@ ITransactionLogger transactionLogger = /* optional */;
 IDPoPProofProvider dpopProofProvider = /* optional */;
 IDocumentStatusResolver statusResolver = /* optional */;
 
+// Decide which issuers you trust
+var keyResolverOptions = new X5cIssuerSigningKeyResolverOptions();
+keyResolverOptions.TrustedRoots.Add(issuerRootCertificate); // Your trust anchor
+
 var wallet = new GenericWallet(
     store,
     keyManager,
+    formatPlugins: [new SdJwtVcFormatPlugin(new X5cIssuerSigningKeyResolver(keyResolverOptions))],
     options: new WalletOptions
     {
         WalletId = "my-wallet",
@@ -104,6 +111,13 @@ await wallet.RegisterIssuerConfigurationAsync(new WalletIssuerConfiguration
 var pending = await wallet.StartIssuanceSessionAsync(offer);
 var resumed = await wallet.ResumeIssuanceSessionAsync(pending.SessionId);
 ```
+
+## Credential Validation
+
+-   `SdJwtVcFormatPlugin` verifies the issuer signature and the disclosures with the key resolver that you give it. `new SdJwtVcFormatPlugin()` has no resolver, so every credential fails validation.
+-   `X5cIssuerSigningKeyResolver` trusts every certificate authority of the operating system if `TrustedRoots` is empty. Always add your own trust anchors.
+-   With `ValidateOnAdd`, which is on by default, the wallet validates credentials before it stores them, including those issued through OpenID4VCI.
+-   A credential whose format has no plugin, such as `mso_mdoc`, is stored without validation.
 
 ## Architecture
 

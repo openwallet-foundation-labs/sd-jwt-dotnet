@@ -54,11 +54,16 @@ The wallet has several key components:
 using SdJwt.Net.Wallet;
 using SdJwt.Net.Wallet.Storage;
 using SdJwt.Net.Wallet.Formats;
+using SdJwt.Net.Vc.Metadata;
+
+// Decide which issuers you trust
+var keyResolverOptions = new X5cIssuerSigningKeyResolverOptions();
+keyResolverOptions.TrustedRoots.Add(issuerRootCertificate); // Your trust anchor
 
 // Create components
 var credentialStore = new InMemoryCredentialStore();
 var keyManager = new YourKeyManager(); // Implement IKeyManager
-var sdJwtPlugin = new SdJwtVcFormatPlugin();
+var sdJwtPlugin = new SdJwtVcFormatPlugin(new X5cIssuerSigningKeyResolver(keyResolverOptions));
 
 // Create the wallet
 var wallet = new GenericWallet(
@@ -67,6 +72,8 @@ var wallet = new GenericWallet(
     new ICredentialFormatPlugin[] { sdJwtPlugin }
 );
 ```
+
+The wallet uses the key resolver to verify the issuer signature. Without one, it rejects every SD-JWT VC. See [Credential validation](../concepts/wallet.md#credential-validation).
 
 ## 2. Store credentials
 
@@ -167,7 +174,7 @@ if (validationResult.IsValid)
 }
 else
 {
-    Console.WriteLine($"Validation failed: {validationResult.ErrorMessage}");
+    Console.WriteLine($"Validation failed: {string.Join(", ", validationResult.Errors ?? [])}");
 }
 
 // Check revocation status

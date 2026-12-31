@@ -175,6 +175,13 @@ public interface ICredentialFormatPlugin
 | --------------------- | ----------- | ---------------------------------------------------------------------------- |
 | `SdJwtVcFormatPlugin` | `dc+sd-jwt` | SD-JWT Verifiable Credentials (credentials stored as `vc+sd-jwt` still work) |
 
+#### Credential validation
+
+- `SdJwtVcFormatPlugin` verifies the issuer signature and the disclosures with the key resolver that you give it. `new SdJwtVcFormatPlugin()` has no resolver, so every credential fails validation.
+- `X5cIssuerSigningKeyResolver` trusts every certificate authority of the operating system if `TrustedRoots` is empty. Always add your own trust anchors.
+- With `ValidateOnAdd`, which is on by default, the wallet validates credentials before it stores them, including those issued through OpenID4VCI.
+- A credential whose format has no plugin, such as `mso_mdoc`, is stored without validation.
+
 ### Protocol adapters
 
 The wallet supports issuance and presentation protocols through adapter interfaces configured via `WalletOptions`:
@@ -281,6 +288,9 @@ sequenceDiagram
 ## Configuration
 
 ```csharp
+var keyResolverOptions = new X5cIssuerSigningKeyResolverOptions();
+keyResolverOptions.TrustedRoots.Add(issuerRootCertificate); // Your trust anchor
+
 var options = new WalletOptions
 {
     WalletId = "my-enterprise-wallet",
@@ -296,7 +306,10 @@ var store = new InMemoryCredentialStore();  // implements ICredentialInventory :
 var wallet = new GenericWallet(
     store,
     keyManager,        // IKeyManager implementation
-    formatPlugins: new ICredentialFormatPlugin[] { new SdJwtVcFormatPlugin() },
+    formatPlugins: new ICredentialFormatPlugin[]
+    {
+        new SdJwtVcFormatPlugin(new X5cIssuerSigningKeyResolver(keyResolverOptions))
+    },
     options: options);
 ```
 

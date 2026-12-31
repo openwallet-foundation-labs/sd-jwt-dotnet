@@ -131,8 +131,9 @@ Preview implementations of emerging patterns for Agent Trust and bounded delegat
 
 Version 2.0.0 contains breaking changes. Verifiers reject the legacy `vc+sd-jwt` type by default, and metadata is no longer fetched from private addresses unless you allow it. See [Migrating from vc+sd-jwt](docs/guides/migrating-legacy-sd-jwt-vc-type.md).
 
-The release after 2.0.0 changes two wallet defaults:
+The release after 2.0.0 changes these wallet defaults:
 
+- The wallet verifies the issuer signature of SD-JWT VCs. Give `SdJwtVcFormatPlugin` a key resolver, or it rejects every credential. Earlier versions did not check signatures, so validate the credentials that are already stored. See [Credential validation](docs/concepts/wallet.md#credential-validation).
 - `EudiWallet` stores a credential only if your `IssuerTrustValidator` trusts its issuer. Earlier versions did not check EU Trust Lists. Credentials that are already stored are not checked again, so review them. See [Issuer trust](docs/concepts/eudiw.md#issuer-trust).
 - `AuthorizationRequestParser` rejects unsigned requests and verifies signatures. See [Parse a request in a wallet](src/SdJwt.Net.Oid4Vp/README.md#parse-a-request-in-a-wallet).
 

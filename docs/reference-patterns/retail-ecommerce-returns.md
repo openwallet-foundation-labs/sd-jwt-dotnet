@@ -322,9 +322,9 @@ OpenID and IETF specs
 
 - SD-JWT (RFC 9901): <https://www.rfc-editor.org/rfc/rfc9901.html>
 - SD-JWT VC draft: <https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/>
-- OAuth Status List draft: <https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/>
+- OAuth Status List draft: <https://www.rfc-editor.org/rfc/rfc10100>
 - OpenID4VP 1.0 (Final): <https://openid.net/specs/openid-4-verifiable-presentations-1_0.html>
-- OpenID Federation 1.0 (Final): <https://openid.net/specs/openid-federation-1_0.html>
+- OpenID Federation 1.1 (Final): <https://openid.net/specs/openid-federation-1_1.html>
 - OpenID Federation 1.0 approval notice (Feb 17, 2026): <https://openid.net/openid-federation-1-0-final-specification-approved/>
 - OpenID4VC HAIP 1.0: <https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html>
 - DIF Presentation Exchange v2.1.1: <https://identity.foundation/presentation-exchange/spec/v2.1.1/>

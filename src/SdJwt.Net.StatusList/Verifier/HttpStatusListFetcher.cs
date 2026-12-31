@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using SdJwt.Net.Internal;
 using SdJwt.Net.StatusList.Models;
 using System.Net;
+using System.Text;
 
 namespace SdJwt.Net.StatusList.Verifier;
 
@@ -49,6 +51,16 @@ public class HttpStatusListFetcher : IDisposable
         StatusListOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        return Encoding.UTF8.GetString(
+            await FetchAsync(statusListUri, StatusListConstants.JwtMediaType, options, cancellationToken));
+    }
+
+    private async Task<byte[]> FetchAsync(
+        string statusListUri,
+        string mediaType,
+        StatusListOptions? options,
+        CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(statusListUri))
             throw new ArgumentException("Status list URI cannot be null or empty", nameof(statusListUri));
 
@@ -56,30 +68,20 @@ public class HttpStatusListFetcher : IDisposable
 
         _logger.LogDebug("Fetching Status List from URI: {Uri}", statusListUri);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, statusListUri);
-
-        // Set appropriate Accept headers
-        request.Headers.Add("Accept", $"{StatusListConstants.JwtMediaType}, {StatusListConstants.CwtMediaType}");
-
-        // Add custom headers if specified
-        foreach (var header in options.CustomHeaders)
-        {
-            request.Headers.Add(header.Key, header.Value);
-        }
-
         try
         {
             // Execute request with retry logic
-            var response = await ExecuteWithRetryAsync(
-                () => _httpClient.SendAsync(request, cancellationToken),
+            using var response = await ExecuteWithRetryAsync(
+                () => SendAsync(statusListUri, mediaType, options, cancellationToken),
                 options.RetryPolicy,
                 cancellationToken);
 
             response.EnsureSuccessStatusCode();
 
-            var statusListToken = await response.Content.ReadAsStringAsync();
+            var statusListToken = await BoundedHttpContent.ReadAsync(
+                response.Content, options.MaxResponseBytes, _httpClient.Timeout, "Status List Token", cancellationToken);
 
-            if (string.IsNullOrEmpty(statusListToken))
+            if (statusListToken.Length == 0)
             {
                 throw new InvalidOperationException($"Empty response received from Status List URI: {statusListUri}");
             }
@@ -104,6 +106,37 @@ public class HttpStatusListFetcher : IDisposable
             _logger.LogError(ex, "Unexpected error fetching Status List from URI: {Uri}", statusListUri);
             throw new StatusListFetchException($"Unexpected error fetching Status List from {statusListUri}: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Fetches a Status List Token in CWT format from the specified URI.
+    /// </summary>
+    /// <param name="statusListUri">The URI of the Status List Token.</param>
+    /// <param name="options">Options for the fetch operation.</param>
+    /// <param name="cancellationToken">Cancellation token for the operation.</param>
+    /// <returns>The binary Status List Token.</returns>
+    public Task<byte[]> FetchStatusListCwtAsync(
+        string statusListUri,
+        StatusListOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        return FetchAsync(statusListUri, StatusListConstants.CwtMediaType, options, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends a GET request. A request message cannot be sent twice, so every attempt needs its own.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAsync(string uri, string mediaType, StatusListOptions options, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Add("Accept", mediaType);
+
+        foreach (var header in options.CustomHeaders)
+        {
+            request.Headers.Add(header.Key, header.Value);
+        }
+
+        return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
     }
 
     /// <summary>

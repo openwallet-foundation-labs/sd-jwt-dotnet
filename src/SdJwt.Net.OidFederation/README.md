@@ -3,11 +3,11 @@
 [![NuGet Version](https://img.shields.io/nuget/v/SdJwt.Net.OidFederation.svg)](https://www.nuget.org/packages/SdJwt.Net.OidFederation/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Implementation of **OpenID Federation 1.0** for trust management and entity federation. The package provides trust chain resolution, entity configuration validation, metadata policy processing, and trust mark handling.
+Implementation of **OpenID Federation 1.1** for trust management and entity federation. The package provides trust chain resolution, entity configuration validation, metadata policy processing, and trust mark handling.
 
 ## Features
 
--   **OpenID Federation 1.0**: Core model and validation support
+-   **OpenID Federation 1.1**: Core model and validation support
 -   **Trust Chain Resolution**: Resolve chains from entity to configured trust anchors
 -   **Metadata Policy Processing**: Apply policy operators across the chain
 -   **Trust Marks and Constraints**: Evaluate trust marks and path constraints

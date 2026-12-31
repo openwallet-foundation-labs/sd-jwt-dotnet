@@ -25,7 +25,7 @@ public class VerifierMetadataConstantsTests
         // Assert
         result.Should().NotBeNull();
         result.VpFormatsSupported.Should().NotBeNull();
-        result.VpFormatsSupported.Should().ContainKey("vc+sd-jwt");
+        result.VpFormatsSupported.Should().ContainKey("dc+sd-jwt");
     }
 
     /// <summary>
@@ -38,7 +38,7 @@ public class VerifierMetadataConstantsTests
         var result = VerifierMetadata.CreateForSdJwtVc();
 
         // Assert
-        var vcFormat = result.VpFormatsSupported!["vc+sd-jwt"] as Dictionary<string, object>;
+        var vcFormat = result.VpFormatsSupported!["dc+sd-jwt"] as Dictionary<string, object>;
         vcFormat.Should().NotBeNull();
         vcFormat.Should().ContainKey("sd-jwt_alg_values");
         vcFormat.Should().ContainKey("kb-jwt_alg_values");
@@ -113,7 +113,7 @@ public class VerifierMetadataConstantsTests
 
         // Assert
         deserialized.Should().NotBeNull();
-        deserialized!.VpFormatsSupported.Should().ContainKey("vc+sd-jwt");
+        deserialized!.VpFormatsSupported.Should().ContainKey("dc+sd-jwt");
         deserialized.AuthorizationEncryptedResponseAlg.Should().Be("ECDH-ES");
         deserialized.AuthorizationEncryptedResponseEnc.Should().Be("A256GCM");
     }

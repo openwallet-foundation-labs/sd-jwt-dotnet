@@ -1,4 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.StatusList.Models;
+using System.IdentityModel.Tokens.Jwt;
 
 namespace SdJwt.Net.StatusList.Verifier;
 
@@ -117,6 +120,44 @@ public class StatusListOptions
     /// Specifies how many times to retry and with what delay.
     /// </summary>
     public RetryPolicy RetryPolicy { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the maximum size in bytes of a downloaded Status List Token or Status List Aggregation.
+    /// Default is 16 MiB.
+    /// </summary>
+    public int MaxResponseBytes { get; set; } = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Gets or sets the maximum size in bytes of a Status List after decompression.
+    /// Default is 16 MiB, which holds 134 million 1-bit statuses.
+    /// </summary>
+    public int MaxDecompressedBytes { get; set; } = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Gets or sets an optional resolver that selects the signing key from the unverified Status List Token,
+    /// for example from its <c>x5c</c> header as HAIP requires. When set, it is used instead of the issuer key
+    /// provider. The resolver must establish trust in the key it returns.
+    /// </summary>
+    public Func<JwtSecurityToken, Task<SecurityKey>>? SigningKeyResolver
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Gets or sets the Status List Token format to request and accept. Defaults to JWT.
+    /// A token in the other format is rejected.
+    /// </summary>
+    public StatusListTokenFormat TokenFormat { get; set; } = StatusListTokenFormat.Jwt;
+
+    /// <summary>
+    /// Gets or sets a function that resolves the verification key of a Status List Token in CWT format,
+    /// for example from its <c>x5chain</c> header. The function must validate the certificate chain.
+    /// When null, the issuer key provider passed to the verifier is used.
+    /// </summary>
+    public Func<StatusListCwtKeyContext, Task<SecurityKey>>? CwtSigningKeyResolver
+    {
+        get; set;
+    }
 }
 
 /// <summary>

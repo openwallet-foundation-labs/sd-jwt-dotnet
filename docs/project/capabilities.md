@@ -18,7 +18,7 @@
 | Capability                         | Status      | Package          | Specification                                                                                 | Details                                        |
 | ---------------------------------- | ----------- | ---------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | SD-JWT (Selective Disclosure JWT)  | Implemented | `SdJwt.Net`      | [RFC 9901](https://datatracker.ietf.org/doc/rfc9901/)                                         | [Concepts](concepts/sd-jwt.md)                 |
-| SD-JWT VC (Verifiable Credentials) | Implemented | `SdJwt.Net.Vc`   | [draft-ietf-oauth-sd-jwt-vc-16](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/) | [Concepts](concepts/verifiable-credentials.md) |
+| SD-JWT VC (Verifiable Credentials) | Implemented | `SdJwt.Net.Vc`   | [draft-ietf-oauth-sd-jwt-vc-28](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/) | [Concepts](concepts/verifiable-credentials.md) |
 | mdoc / mDL (ISO Mobile Documents)  | Implemented | `SdJwt.Net.Mdoc` | [ISO 18013-5](https://www.iso.org/standard/69084.html)                                        | [Concepts](concepts/mdoc.md)                   |
 | JWS JSON Serialization             | Implemented | `SdJwt.Net`      | RFC 9901 Section 5                                                                            | [Concepts](concepts/sd-jwt.md)                 |
 
@@ -55,23 +55,23 @@
 
 ### Status & lifecycle management
 
-| Capability                                                  | Status      | Package                | Specification                                                                                     | Details                                             |
-| ----------------------------------------------------------- | ----------- | ---------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Token Status List (revocation/suspension)                   | Implemented | `SdJwt.Net.StatusList` | [draft-ietf-oauth-status-list-20](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/) | [Concepts](concepts/status-list.md)                 |
-| Multi-bit Status Values (Valid/Invalid/Suspended)           | Implemented | `SdJwt.Net.StatusList` | draft-ietf-oauth-status-list-20                                                                   | [Concepts](concepts/status-list.md)                 |
-| Status List Freshness Validation                            | Implemented | `SdJwt.Net.StatusList` | draft-ietf-oauth-status-list-20                                                                   | [Concepts](concepts/status-list.md)                 |
-| Set Revocation & Suspension                                 | Proposed    | -                      | Extends StatusList                                                                                | [Plan](proposals/credential-lifecycle-controls.md)  |
-| Set Expiration & Validity Controls                          | Proposed    | -                      | Data-function driven                                                                              | [Plan](proposals/credential-lifecycle-controls.md)  |
-| Expiration & Revocation Checks (Bitstring Status List v1.0) | Proposed    | -                      | [Bitstring Status List v1.0](https://www.w3.org/TR/vc-bitstring-status-list/)                     | [Plan](proposals/credential-lifecycle-controls.md)  |
-| Credential Status Validation (wallet-side)                  | Implemented | `SdJwt.Net.Wallet`     | StatusList + Wallet integration                                                                   | [Package README](../src/SdJwt.Net.Wallet/README.md) |
-| Credential Status Polling (wallet-side)                     | Proposed    | -                      | Scheduled status refresh                                                                          | [Plan](proposals/credential-lifecycle-controls.md)  |
-| Token Introspection (RFC 7662)                              | Implemented | `SdJwt.Net.StatusList` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662)                                         | [Guide](guides/token-introspection.md)              |
+| Capability                                                  | Status      | Package                | Specification                                                                 | Details                                             |
+| ----------------------------------------------------------- | ----------- | ---------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------- |
+| Token Status List (revocation/suspension)                   | Implemented | `SdJwt.Net.StatusList` | [RFC 10100](https://www.rfc-editor.org/rfc/rfc10100)                          | [Concepts](concepts/status-list.md)                 |
+| Multi-bit Status Values (Valid/Invalid/Suspended)           | Implemented | `SdJwt.Net.StatusList` | RFC 10100                                                                     | [Concepts](concepts/status-list.md)                 |
+| Status List Freshness Validation                            | Implemented | `SdJwt.Net.StatusList` | RFC 10100                                                                     | [Concepts](concepts/status-list.md)                 |
+| Set Revocation & Suspension                                 | Proposed    | -                      | Extends StatusList                                                            | [Plan](proposals/credential-lifecycle-controls.md)  |
+| Set Expiration & Validity Controls                          | Proposed    | -                      | Data-function driven                                                          | [Plan](proposals/credential-lifecycle-controls.md)  |
+| Expiration & Revocation Checks (Bitstring Status List v1.0) | Proposed    | -                      | [Bitstring Status List v1.0](https://www.w3.org/TR/vc-bitstring-status-list/) | [Plan](proposals/credential-lifecycle-controls.md)  |
+| Credential Status Validation (wallet-side)                  | Implemented | `SdJwt.Net.Wallet`     | StatusList + Wallet integration                                               | [Package README](../src/SdJwt.Net.Wallet/README.md) |
+| Credential Status Polling (wallet-side)                     | Proposed    | -                      | Scheduled status refresh                                                      | [Plan](proposals/credential-lifecycle-controls.md)  |
+| Token Introspection (RFC 7662)                              | Implemented | `SdJwt.Net.StatusList` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662)                     | [Guide](guides/token-introspection.md)              |
 
 ### Trust infrastructure
 
 | Capability                                 | Status      | Package                   | Specification                                                                                               | Details                                    |
 | ------------------------------------------ | ----------- | ------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| OpenID Federation (Trust Chains)           | Implemented | `SdJwt.Net.OidFederation` | [OpenID Federation 1.0](https://openid.net/specs/openid-federation-1_0.html)                                | [Guide](guides/establishing-trust.md)      |
+| OpenID Federation (Trust Chains)           | Implemented | `SdJwt.Net.OidFederation` | [OpenID Federation 1.1](https://openid.net/specs/openid-federation-1_1.html)                                | [Guide](guides/establishing-trust.md)      |
 | HAIP final profile validation              | Implemented | `SdJwt.Net.HAIP`          | [HAIP 1.0 Final](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html) | [Concepts](concepts/haip.md)               |
 | EU Trust Lists (LOTL)                      | Implemented | `SdJwt.Net.Eudiw`         | eIDAS 2.0                                                                                                   | [Concepts](concepts/eudiw.md)              |
 | Issuer Trust Validation (DID/PKI/IACA-DSC) | Proposed    | -                         | DID Web + PKI + IACA                                                                                        | [Plan](proposals/trust-registries-qtsp.md) |
@@ -83,7 +83,7 @@
 | Capability                                 | Status      | Package             | Specification            | Details                                              |
 | ------------------------------------------ | ----------- | ------------------- | ------------------------ | ---------------------------------------------------- |
 | OID4VCI Issuer/Credential Display Metadata | Implemented | `SdJwt.Net.Oid4Vci` | OID4VCI display metadata | [Package README](../src/SdJwt.Net.Oid4Vci/README.md) |
-| SD-JWT VC Type/Claim Display Metadata      | Implemented | `SdJwt.Net.Vc`      | SD-JWT VC draft-16       | [Package README](../src/SdJwt.Net.Vc/README.md)      |
+| SD-JWT VC Type/Claim Display Metadata      | Implemented | `SdJwt.Net.Vc`      | SD-JWT VC draft-28       | [Package README](../src/SdJwt.Net.Vc/README.md)      |
 
 ### Wallet infrastructure
 
@@ -169,8 +169,8 @@
 | Package                              | Purpose                         | Spec      |
 | ------------------------------------ | ------------------------------- | --------- |
 | `SdJwt.Net`                          | Core SD-JWT (RFC 9901)          | Final     |
-| `SdJwt.Net.Vc`                       | SD-JWT VC profile               | draft-16  |
-| `SdJwt.Net.StatusList`               | Token Status List               | draft-20  |
+| `SdJwt.Net.Vc`                       | SD-JWT VC profile               | draft-28  |
+| `SdJwt.Net.StatusList`               | Token Status List               | RFC 10100 |
 | `SdJwt.Net.Oid4Vci`                  | OpenID4VCI issuance             | 1.0 Final |
 | `SdJwt.Net.Oid4Vp`                   | OpenID4VP presentation + DC API | 1.0       |
 | `SdJwt.Net.SiopV2`                   | Self-issued ID Tokens           | draft-13  |

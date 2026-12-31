@@ -88,6 +88,7 @@ nav = [
     "guides/eudi-wallet-integration.md",
     "guides/agent-trust-integration.md",
     "guides/token-introspection.md",
+    "guides/migrating-legacy-sd-jwt-vc-type.md",
   ] },
   { "Examples" = [
     "examples/index.md",
@@ -153,6 +154,7 @@ nav = [
       "project/proposals/delivery-qr-deep-links.md",
       "project/proposals/bundles-batch-credentials.md",
       "project/proposals/credential-lifecycle-controls.md",
+      "project/proposals/status-list-console.md",
       "project/proposals/trust-registries-qtsp.md",
       { "Deferred" = [
         "project/proposals/deferred/regional-assurance-profiles.md",

@@ -3,7 +3,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using FluentAssertions;
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Issuer;
 using SdJwt.Net.Vc.Metadata;
+using SdJwt.Net.Vc.Verifier;
 using Xunit;
 
 namespace SdJwt.Net.Vc.Tests;
@@ -69,7 +71,7 @@ public class X5cIssuerSigningKeyResolverTests
     }
 
     [Fact]
-    public async Task ResolveSigningKeyAsync_WithValidX5cHeader_ReturnsX509SecurityKey()
+    public async Task ResolveSigningKeyAsync_WithValidX5cHeader_ReturnsCertificatePublicKey()
     {
         // Arrange
         var options = new X5cIssuerSigningKeyResolverOptions
@@ -97,7 +99,49 @@ public class X5cIssuerSigningKeyResolverTests
         var result = await resolver.ResolveSigningKeyAsync(token);
 
         // Assert
-        result.Should().BeOfType<X509SecurityKey>();
+        result.Should().BeOfType<ECDsaSecurityKey>()
+            .Which.ECDsa.ExportSubjectPublicKeyInfo().Should().Equal(ecdsa.ExportSubjectPublicKeyInfo());
+    }
+
+    [Fact]
+    public void ResolveSigningKey_WithTrustedChain_ReturnsLeafKey()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var (root, leaf) = IssueCertificate(key);
+        var options = new X5cIssuerSigningKeyResolverOptions { CheckRevocation = false };
+        options.TrustedRoots.Add(root);
+
+        var result = new X5cIssuerSigningKeyResolver(options).ResolveSigningKey(new[] { leaf });
+
+        result.Should().BeOfType<ECDsaSecurityKey>()
+            .Which.ECDsa.ExportSubjectPublicKeyInfo().Should().Equal(key.ExportSubjectPublicKeyInfo());
+    }
+
+    [Fact]
+    public void ResolveSigningKey_WithUntrustedOrEmptyChain_ThrowsSecurityTokenException()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var options = new X5cIssuerSigningKeyResolverOptions { CheckRevocation = false };
+        options.TrustedRoots.Add(IssueCertificate(key).Root);
+        var resolver = new X5cIssuerSigningKeyResolver(options);
+
+        // Same names, but signed by another root key
+        var untrusted = () => resolver.ResolveSigningKey(new[] { IssueCertificate(key).Leaf });
+        var empty = () => resolver.ResolveSigningKey(Array.Empty<X509Certificate2>());
+
+        untrusted.Should().Throw<SecurityTokenException>();
+        empty.Should().Throw<SecurityTokenException>();
+    }
+
+    private static (X509Certificate2 Root, X509Certificate2 Leaf) IssueCertificate(ECDsa key)
+    {
+        using var rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=Root", rootKey, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        var root = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(2));
+        var leaf = new CertificateRequest("CN=Issuer", key, HashAlgorithmName.SHA256)
+            .Create(root, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), new byte[] { 1 });
+        return (root, leaf);
     }
 
     [Fact]
@@ -135,5 +179,44 @@ public class X5cIssuerSigningKeyResolverTests
         var ex = await Assert.ThrowsAsync<SecurityTokenException>(
             () => resolver.ResolveSigningKeyAsync(token));
         ex.Message.Should().Contain("Base64");
+    }
+
+    [Theory]
+    [InlineData(SecurityAlgorithms.EcdsaSha256)]
+    [InlineData(SecurityAlgorithms.RsaSha256)]
+    public async Task VerifyAsync_WithCredentialSignedByX5cCertificate_Succeeds(string algorithm)
+    {
+        // Arrange
+        using var rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var rootRequest = new CertificateRequest("CN=Root", rootKey, HashAlgorithmName.SHA256);
+        rootRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var root = rootRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(2));
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var rsa = RSA.Create(2048);
+        var useEcdsa = algorithm == SecurityAlgorithms.EcdsaSha256;
+        SecurityKey signingKey = useEcdsa ? new ECDsaSecurityKey(ecdsa) : new RsaSecurityKey(rsa);
+        var request = useEcdsa
+            ? new CertificateRequest("CN=Issuer", ecdsa, HashAlgorithmName.SHA256)
+            : new CertificateRequest("CN=Issuer", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.Create(
+            root.SubjectName, X509SignatureGenerator.CreateForECDsa(rootKey),
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), new byte[] { 1 });
+        var issuance = new SdIssuer(signingKey, algorithm).Issue(
+            new JwtPayload { ["vct"] = "https://example.com/vct", ["iss"] = "https://issuer.example.com" },
+            new SdIssuanceOptions { SigningCertificateChain = new[] { certificate } }, null, "dc+sd-jwt").Issuance;
+        var options = new X5cIssuerSigningKeyResolverOptions { CheckRevocation = false };
+        options.TrustedRoots.Add(root);
+        var verifier = new SdJwtVcVerifier(new X5cIssuerSigningKeyResolver(options));
+
+        // Act
+        var result = await verifier.VerifyAsync(issuance, new TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateLifetime = false
+        });
+
+        // Assert
+        result.VerifiableCredentialType.Should().Be("https://example.com/vct");
     }
 }

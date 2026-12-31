@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace SdJwt.Net.OidFederation.Logic;
 
 /// <summary>
-/// Builder for creating Entity Configuration JWTs according to OpenID Federation 1.0.
+/// Builder for creating Entity Configuration JWTs according to OpenID Federation 1.1.
 /// Provides a fluent API for building self-signed entity configurations.
 /// </summary>
 public class EntityConfigurationBuilder

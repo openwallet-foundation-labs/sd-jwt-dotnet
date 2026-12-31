@@ -1,12 +1,12 @@
 # Status List Lifecycle
 
-| Field     | Value                                          |
-| --------- | ---------------------------------------------- |
-| Level     | Intermediate                                   |
-| Maturity  | Stable                                         |
-| Runnable  | Conceptual (paste into a console app)          |
-| Packages  | SdJwt.Net.Vc, SdJwt.Net.StatusList             |
-| Standards | SD-JWT VC draft-16, Token Status List draft-20 |
+| Field     | Value                                            |
+| --------- | ------------------------------------------------ |
+| Level     | Intermediate                                     |
+| Maturity  | Stable                                           |
+| Runnable  | Conceptual (paste into a console app)            |
+| Packages  | SdJwt.Net.Vc, SdJwt.Net.StatusList               |
+| Standards | SD-JWT VC draft-28, Token Status List, RFC 10100 |
 
 This example demonstrates the credential status lifecycle:
 
@@ -178,4 +178,4 @@ Console.WriteLine($"Is active: {revokedResult.IsActive}");
 
 - [Issuer - Wallet - Verifier](issuer-wallet-verifier.md) -- full issuance and presentation flow
 - [Federated Trust Verification](federated-trust-verification.md) -- resolve issuer trust
-- [Token Status List spec](https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-20.html)
+- [Token Status List spec](https://www.ietf.org/archive/id/RFC 10100.html)

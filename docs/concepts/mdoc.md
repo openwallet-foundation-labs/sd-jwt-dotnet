@@ -17,7 +17,7 @@ mdoc is the mobile document format defined in ISO 18013-5 (mobile driving licens
 
 SD-JWT .NET supports both formats so that a wallet or verifier can handle SD-JWT VC credentials and mdoc credentials in the same codebase.
 
-| Aspect               | SD-JWT VC (draft-16) | mdoc (ISO 18013-5)       |
+| Aspect               | SD-JWT VC (draft-28) | mdoc (ISO 18013-5)       |
 | -------------------- | -------------------- | ------------------------ |
 | Base format          | SD-JWT (RFC 9901)    | CBOR / COSE              |
 | Selective disclosure | Per-claim (digests)  | Per-element (IssuerAuth) |

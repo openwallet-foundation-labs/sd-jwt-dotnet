@@ -7,7 +7,7 @@ namespace SdJwt.Net.OidFederation.Logic;
 
 /// <summary>
 /// Verifies the signature and claims of a Trust Mark JWT (<c>typ=trust-mark+jwt</c>) per
-/// OpenID Federation 1.0 §7.1.
+/// OpenID Federation 1.1 §7.1.
 /// </summary>
 /// <remarks>
 /// A Trust Mark MUST be signed by its Trust Mark Issuer — an entity cannot be trusted on the

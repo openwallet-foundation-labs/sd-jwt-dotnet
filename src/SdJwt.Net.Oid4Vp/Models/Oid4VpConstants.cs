@@ -16,7 +16,7 @@ public static class Oid4VpConstants
     public const string SdJwtVcFormat = "dc+sd-jwt";
 
     /// <summary>
-    /// Legacy SD-JWT VC credential format identifier accepted for backward compatibility.
+    /// Legacy SD-JWT VC credential format identifier, retained for deployments that have not migrated.
     /// </summary>
     public const string SdJwtVcLegacyFormat = "vc+sd-jwt";
 

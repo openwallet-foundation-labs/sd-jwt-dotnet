@@ -1,4 +1,5 @@
 using SdJwt.Net.Wallet.Core;
+using SdJwt.Net.Wallet.Formats;
 
 namespace SdJwt.Net.Wallet.Storage;
 
@@ -109,7 +110,7 @@ public class InMemoryCredentialStore : ICredentialInventory
                 if (!string.IsNullOrEmpty(query.FormatId))
                 {
                     results = results.Where(c =>
-                        string.Equals(c.Format, query.FormatId, StringComparison.OrdinalIgnoreCase));
+                        SdJwtVcFormatIds.AreEquivalent(c.Format, query.FormatId));
                 }
 
                 if (query.OnlyValid)
@@ -221,7 +222,7 @@ public class InMemoryCredentialStore : ICredentialInventory
             if (!string.IsNullOrEmpty(requiredFormat))
             {
                 results = results.Where(c =>
-                    string.Equals(c.Format, requiredFormat, StringComparison.OrdinalIgnoreCase));
+                    SdJwtVcFormatIds.AreEquivalent(c.Format, requiredFormat));
             }
 
             // Filter by credential types

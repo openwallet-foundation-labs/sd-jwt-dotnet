@@ -266,7 +266,7 @@ public class VpTokenValidator
                     validationParams,
                     string.IsNullOrEmpty(parsed.RawKeyBindingJwt) ? null : kbValidationParams,
                     string.IsNullOrEmpty(parsed.RawKeyBindingJwt) ? null : expectedNonce,
-                    verificationPolicy: CreateSdJwtVcPolicy(),
+                    verificationPolicy: CreateSdJwtVcPolicy(options),
                     cancellationToken: cancellationToken);
             }
             else
@@ -678,11 +678,11 @@ public class VpTokenValidator
         };
     }
 
-    private static SdJwtVcVerificationPolicy CreateSdJwtVcPolicy()
+    private static SdJwtVcVerificationPolicy CreateSdJwtVcPolicy(VpTokenValidationOptions options)
     {
         return new SdJwtVcVerificationPolicy
         {
-            AcceptLegacyTyp = true
+            AcceptLegacyTyp = options.AcceptLegacySdJwtVcTyp
         };
     }
 
@@ -878,14 +878,30 @@ public class VpTokenValidator
         {
             if (!claims.TryGetValue("vct", out var vct) ||
                 vct == null ||
-                sdJwtMeta.VctValues == null ||
-                !sdJwtMeta.VctValues.Contains(vct.ToString(), StringComparer.Ordinal))
+                !sdJwtMeta.MatchesType(vct.ToString(), ReadAkaVcts(claims)))
             {
                 return CustomValidationResult.Failed($"verified claims do not satisfy DCQL meta.vct_values for credential id '{query.Id}'");
             }
         }
 
         return CustomValidationResult.Success();
+    }
+
+    private static string[]? ReadAkaVcts(Dictionary<string, object> claims)
+    {
+        if (!claims.TryGetValue(SdJwtConstants.AkaVctsClaim, out var value))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<string[]>(value.ToString()!);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static CustomValidationResult ValidateDcqlClaim(
@@ -1191,6 +1207,12 @@ public class VpTokenValidationOptions
     /// Default: true. Set to false only when the request explicitly allows bearer presentation.
     /// </summary>
     public bool RequireKeyBinding { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets whether SD-JWT VCs with the legacy <c>vc+sd-jwt</c> typ value are accepted.
+    /// Default: false. Enable only while migrating Issuers that still use the legacy value.
+    /// </summary>
+    public bool AcceptLegacySdJwtVcTyp { get; set; } = false;
 
     /// <summary>
     /// Gets or sets whether to validate the issuer.

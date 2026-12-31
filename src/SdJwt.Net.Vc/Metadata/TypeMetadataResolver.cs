@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text;
 using SdJwt.Net.Vc.Models;
 
@@ -70,6 +71,11 @@ public class TypeMetadataResolverOptions
     /// Gets or sets a value indicating whether extension claim compatibility merge checks are enforced.
     /// </summary>
     public bool EnforceExtensionMergeSemantics { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets whether metadata may be retrieved from localhost or private addresses. Default: false.
+    /// </summary>
+    public bool AllowPrivateHosts { get; set; } = false;
 }
 
 /// <summary>
@@ -78,7 +84,17 @@ public class TypeMetadataResolverOptions
 /// <param name="Metadata">Resolved root metadata.</param>
 /// <param name="SourceUri">Metadata source URI.</param>
 /// <param name="RawJson">Raw metadata JSON.</param>
-public record TypeMetadataResolutionResult(TypeMetadata Metadata, Uri SourceUri, string RawJson);
+public record TypeMetadataResolutionResult(TypeMetadata Metadata, Uri SourceUri, string RawJson)
+{
+    /// <summary>
+    /// Gets the claim metadata after applying all extended types, or <see langword="null"/> when the resolver
+    /// does not process extensions.
+    /// </summary>
+    public IReadOnlyList<ClaimMetadata>? EffectiveClaims
+    {
+        get; init;
+    }
+}
 
 /// <summary>
 /// HTTP-based type metadata resolver with validation of extension chains and integrity references.
@@ -101,8 +117,8 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
             var (cachedMetadata, cachedUri) = ParseMetadata(cachedJson, CreatePseudoUri(vct));
             ValidateClaimMetadata(cachedMetadata);
             await ValidateDisplayAndRenderingMetadataAsync(cachedMetadata, cancellationToken).ConfigureAwait(false);
-            await ValidateExtensionChainAsync(cachedMetadata, 0, new HashSet<string>(StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
-            return new TypeMetadataResolutionResult(cachedMetadata, cachedUri, cachedJson);
+            var cachedClaims = await ResolveEffectiveClaimsAsync(cachedMetadata, 0, new HashSet<string>(StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
+            return new TypeMetadataResolutionResult(cachedMetadata, cachedUri, cachedJson) { EffectiveClaims = cachedClaims };
         }
 
         if (!Uri.TryCreate(vct, UriKind.Absolute, out var vctUri) ||
@@ -121,15 +137,15 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
 
         ValidateClaimMetadata(metadata);
         await ValidateDisplayAndRenderingMetadataAsync(metadata, cancellationToken).ConfigureAwait(false);
-        await ValidateExtensionChainAsync(metadata, 0, new HashSet<string>(StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
-        return new TypeMetadataResolutionResult(metadata, sourceUri, rawJson);
+        var effectiveClaims = await ResolveEffectiveClaimsAsync(metadata, 0, new HashSet<string>(StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
+        return new TypeMetadataResolutionResult(metadata, sourceUri, rawJson) { EffectiveClaims = effectiveClaims };
     }
 
-    private async Task ValidateExtensionChainAsync(TypeMetadata current, int depth, ISet<string> visited, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ClaimMetadata>> ResolveEffectiveClaimsAsync(TypeMetadata current, int depth, ISet<string> visited, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(current.Extends))
         {
-            return;
+            return current.Claims ?? Array.Empty<ClaimMetadata>();
         }
 
         if (depth >= _options.MaxExtensionDepth)
@@ -169,41 +185,114 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
             ValidateExtensionClaimCompatibility(current, extendedMetadata);
         }
 
-        await ValidateExtensionChainAsync(extendedMetadata, depth + 1, visited, cancellationToken).ConfigureAwait(false);
+        var inheritedClaims = await ResolveEffectiveClaimsAsync(extendedMetadata, depth + 1, visited, cancellationToken).ConfigureAwait(false);
+        return MergeClaims(inheritedClaims, current.Claims);
+    }
+
+    private static IReadOnlyList<ClaimMetadata> MergeClaims(IReadOnlyList<ClaimMetadata> inherited, ClaimMetadata[]? derived)
+    {
+        var merged = inherited.ToList();
+        foreach (var claim in derived ?? Array.Empty<ClaimMetadata>())
+        {
+            var key = BuildClaimPathKey(claim.Path);
+            var index = merged.FindIndex(c => string.Equals(BuildClaimPathKey(c.Path), key, StringComparison.Ordinal));
+            if (index < 0)
+            {
+                merged.Add(claim);
+                continue;
+            }
+
+            var parent = merged[index];
+            merged[index] = new ClaimMetadata
+            {
+                Path = claim.Path,
+                Display = claim.Display ?? parent.Display,
+                Mandatory = claim.Mandatory ?? parent.Mandatory,
+                SelectiveDisclosure = claim.SelectiveDisclosure ?? parent.SelectiveDisclosure,
+                SvgId = claim.SvgId ?? parent.SvgId,
+                AdditionalData = claim.AdditionalData ?? parent.AdditionalData
+            };
+        }
+
+        return merged;
     }
 
     private async Task<string> DownloadJsonAsync(Uri uri, CancellationToken cancellationToken)
     {
-        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException($"Type metadata endpoint returned HTTP {(int)response.StatusCode}.");
-        }
-
-        var mediaType = response.Content.Headers.ContentType?.MediaType;
-        if (!string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Type metadata endpoint must return application/json.");
-        }
-
-        var payload = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-        if (payload.Length > _options.MaxResponseBytes)
-        {
-            throw new InvalidOperationException("Type metadata response exceeds configured size limit.");
-        }
-
-        return System.Text.Encoding.UTF8.GetString(payload);
+        var payload = await RemoteDocumentClient.GetAsync(
+            _httpClient, uri, "application/json", _options.MaxResponseBytes, _options.AllowPrivateHosts,
+            "Type metadata", cancellationToken).ConfigureAwait(false);
+        return Encoding.UTF8.GetString(payload);
     }
 
     private static (TypeMetadata Metadata, Uri SourceUri) ParseMetadata(string rawJson, Uri sourceUri)
     {
-        var metadata = JsonSerializer.Deserialize<TypeMetadata>(rawJson, SdJwtConstants.DefaultJsonSerializerOptions)
+        var document = JsonNode.Parse(rawJson);
+        RemoveUnreadableClaimProperties(document);
+        var metadata = document.Deserialize<TypeMetadata>(SdJwtConstants.DefaultJsonSerializerOptions)
             ?? throw new InvalidOperationException("Type metadata response could not be parsed.");
         if (string.IsNullOrWhiteSpace(metadata.Vct))
         {
             throw new InvalidOperationException("Type metadata is missing required 'vct' property.");
         }
+
+        foreach (var claim in metadata.Claims ?? Array.Empty<ClaimMetadata>())
+        {
+            if (claim?.Path != null)
+            {
+                claim.Path = claim.Path.Select(NormalizePathSegment).ToArray()!;
+            }
+        }
+
         return (metadata, sourceUri);
+    }
+
+    // A non-conforming claim display or svg_id must not make claim metadata processing fail (draft-28 section 5.6)
+    private static void RemoveUnreadableClaimProperties(JsonNode? document)
+    {
+        if (document is not JsonObject metadata || metadata["claims"] is not JsonArray claims)
+        {
+            return;
+        }
+
+        foreach (var claim in claims.OfType<JsonObject>())
+        {
+            if (!CanDeserialize<DisplayMetadata[]>(claim["display"]))
+            {
+                claim.Remove("display");
+            }
+
+            if (!CanDeserialize<string>(claim["svg_id"]))
+            {
+                claim.Remove("svg_id");
+            }
+        }
+    }
+
+    private static bool CanDeserialize<T>(JsonNode? node)
+    {
+        try
+        {
+            node?.Deserialize<T>(SdJwtConstants.DefaultJsonSerializerOptions);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // System.Text.Json reads object[] elements as JsonElement, which path processing does not accept.
+    private static object? NormalizePathSegment(object? segment)
+    {
+        return segment is not JsonElement element
+            ? segment
+            : element.ValueKind switch
+            {
+                JsonValueKind.String => element.GetString(),
+                JsonValueKind.Number when element.TryGetInt64(out var index) => index,
+                _ => segment
+            };
     }
 
     private static void ValidateClaimMetadata(TypeMetadata metadata)
@@ -213,10 +302,9 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
             return;
         }
 
-        var svgIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var claim in metadata.Claims)
         {
-            if (claim.Path == null || claim.Path.Length == 0)
+            if (claim?.Path == null || claim.Path.Length == 0)
             {
                 throw new InvalidOperationException("Claim metadata 'path' must be a non-empty array.");
             }
@@ -246,18 +334,26 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
             {
                 throw new InvalidOperationException("Claim metadata 'sd' must be one of: always, allowed, never.");
             }
+        }
 
-            if (!string.IsNullOrWhiteSpace(claim.SvgId))
+        RemoveUnusableSvgIds(metadata.Claims);
+    }
+
+    private static void RemoveUnusableSvgIds(ClaimMetadata[] claims)
+    {
+        var duplicates = claims
+            .Where(claim => claim.SvgId != null)
+            .GroupBy(claim => claim.SvgId!, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var claim in claims)
+        {
+            if (claim.SvgId != null &&
+                (!IsValidSvgId(claim.SvgId) || duplicates.Contains(claim.SvgId) || claim.Path!.Any(segment => segment is null)))
             {
-                if (!IsValidSvgId(claim.SvgId))
-                {
-                    throw new InvalidOperationException("Claim metadata 'svg_id' must match ^[A-Za-z_][A-Za-z0-9_]*$.");
-                }
-
-                if (!svgIds.Add(claim.SvgId))
-                {
-                    throw new InvalidOperationException("Claim metadata 'svg_id' values must be unique.");
-                }
+                claim.SvgId = null;
             }
         }
     }
@@ -278,7 +374,14 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
 
         foreach (var claim in metadata.Claims)
         {
-            await ValidateDisplayEntriesAsync(claim.Display, requireName: false, requireLabel: true, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await ValidateDisplayEntriesAsync(claim.Display, requireName: false, requireLabel: true, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                claim.Display = null;
+            }
         }
     }
 
@@ -483,7 +586,7 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
         }
     }
 
-    // Overload for background images: spec §4.5.1.1.2 defines no alt_text for background_image.
+    // Overload for background images: spec §5.5.1.1.2 defines no alt_text for background_image.
     private async Task ValidateImageReferenceAsync(
         BackgroundImageMetadata? image,
         string context,
@@ -669,19 +772,9 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
 
     private async Task<byte[]> DownloadResourceAsync(Uri uri, CancellationToken cancellationToken)
     {
-        using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new InvalidOperationException($"Rendering resource endpoint returned HTTP {(int)response.StatusCode}.");
-        }
-
-        var payload = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-        if (payload.Length > _options.MaxRenderingResourceBytes)
-        {
-            throw new InvalidOperationException("Rendering resource exceeds configured size limit.");
-        }
-
-        return payload;
+        return await RemoteDocumentClient.GetAsync(
+            _httpClient, uri, expectedMediaType: null, _options.MaxRenderingResourceBytes, _options.AllowPrivateHosts,
+            "Rendering resource", cancellationToken).ConfigureAwait(false);
     }
 
     private static void ValidateSvgTemplateContent(byte[] content)
@@ -773,7 +866,7 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
                 throw new InvalidOperationException("Type metadata extension conflict detected for claim 'sd' rule.");
             }
 
-            if (baseClaim.Mandatory == true && derivedClaim.Mandatory != true)
+            if (baseClaim.Mandatory == true && derivedClaim.Mandatory == false)
             {
                 throw new InvalidOperationException("Type metadata extension conflict detected: mandatory claim cannot be relaxed.");
             }
@@ -787,18 +880,6 @@ public class TypeMetadataResolver(HttpClient httpClient, TypeMetadataResolverOpt
             return string.Empty;
         }
 
-        var parts = new List<string>(path.Length);
-        foreach (var segment in path)
-        {
-            if (segment == null)
-            {
-                parts.Add("*");
-                continue;
-            }
-
-            parts.Add(segment.ToString() ?? string.Empty);
-        }
-
-        return string.Join("/", parts);
+        return JsonSerializer.Serialize(path);
     }
 }

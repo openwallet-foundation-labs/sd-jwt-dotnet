@@ -17,7 +17,7 @@ public interface ICredentialInventory : ICredentialStore
     /// </summary>
     /// <param name="inputDescriptorId">The input descriptor ID from the presentation definition.</param>
     /// <param name="requiredTypes">Required credential types (vct values or doc types).</param>
-    /// <param name="requiredFormat">Required credential format (e.g., "vc+sd-jwt", "mso_mdoc").</param>
+    /// <param name="requiredFormat">Required credential format (e.g., "dc+sd-jwt", "mso_mdoc").</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Credentials that match the descriptor constraints.</returns>
     Task<IReadOnlyList<StoredCredential>> FindMatchingAsync(

@@ -142,6 +142,12 @@ public class SdIssuer
         {
             [JwtHeaderParameterNames.Typ] = tokenType ?? SdJwtConstants.SdJwtTypeName
         };
+        if (options.SigningCertificateChain != null)
+        {
+            header[JwtHeaderParameterNames.X5c] = SigningCertificates.EncodeChain(
+                _signingKey, options.SigningCertificateChain, nameof(options));
+        }
+
         var sdJwtToken = new JwtSecurityToken(header, finalPayload);
         var sdJwt = tokenHandler.WriteToken(sdJwtToken);
 

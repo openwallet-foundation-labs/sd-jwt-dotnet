@@ -11,7 +11,7 @@ public class VerifierMetadata
 {
     /// <summary>
     /// Gets or sets the VP formats supported by the verifier.
-    /// REQUIRED. A map of format identifiers (e.g., <c>"vc+sd-jwt"</c>) to format-specific
+    /// REQUIRED. A map of format identifiers (e.g., <c>"dc+sd-jwt"</c>) to format-specific
     /// algorithm requirements.
     /// </summary>
     [JsonPropertyName("vp_formats_supported")]
@@ -51,7 +51,7 @@ public class VerifierMetadata
 
     /// <summary>
     /// Creates a <see cref="VerifierMetadata"/> instance suitable for verifiers that accept
-    /// SD-JWT VC credentials in <c>vc+sd-jwt</c> format.
+    /// SD-JWT VC credentials in <c>dc+sd-jwt</c> format.
     /// </summary>
     /// <returns>A pre-configured <see cref="VerifierMetadata"/> for SD-JWT VC.</returns>
     public static VerifierMetadata CreateForSdJwtVc()
@@ -60,7 +60,7 @@ public class VerifierMetadata
         {
             VpFormatsSupported = new Dictionary<string, object>
             {
-                ["vc+sd-jwt"] = new Dictionary<string, object>
+                [Oid4VpConstants.SdJwtVcFormat] = new Dictionary<string, object>
                 {
                     ["sd-jwt_alg_values"] = new[] { "ES256", "ES384", "PS256" },
                     ["kb-jwt_alg_values"] = new[] { "ES256", "ES384", "PS256" }

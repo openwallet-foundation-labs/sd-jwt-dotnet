@@ -465,7 +465,7 @@ If a credential has a `status` claim, status checking should be part of your ver
 
 ### 3. Treating legacy type header as new standard
 
-The type header changed from `vc+sd-jwt` to `dc+sd-jwt`. Accept both for compatibility but use `dc+sd-jwt` for new credentials.
+The type header changed from `vc+sd-jwt` to `dc+sd-jwt`. Verifiers reject the old value by default. See [Migrating from vc+sd-jwt](../guides/migrating-legacy-sd-jwt-vc-type.md) if you still hold credentials that use it.
 
 ### 4. Exposing high-sensitivity claims by default
 

@@ -1,12 +1,12 @@
 namespace SdJwt.Net.OidFederation.Models;
 
 /// <summary>
-/// Contains constants defined by the OpenID Federation 1.0 specification.
+/// Contains constants defined by the OpenID Federation 1.1 specification.
 /// </summary>
 public static class OidFederationConstants
 {
     /// <summary>
-    /// Well-known endpoints as defined in OpenID Federation 1.0.
+    /// Well-known endpoints as defined in OpenID Federation 1.1.
     /// </summary>
     public static class WellKnownEndpoints
     {

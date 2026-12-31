@@ -40,4 +40,10 @@ public sealed class VpFormatValidationContext
     /// Gets or sets whether holder binding is required for the presentation.
     /// </summary>
     public bool RequireCryptographicHolderBinding { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets whether SD-JWT VCs with the legacy <c>vc+sd-jwt</c> typ value are accepted.
+    /// Default: false.
+    /// </summary>
+    public bool AcceptLegacySdJwtVcTyp { get; set; } = false;
 }

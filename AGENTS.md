@@ -20,7 +20,7 @@ The project is hosted under the **OpenWallet Foundation Labs** organization.
 sd-jwt-dotnet/
  src/                   # Library source projects (21 NuGet packages plus one reference server)
     SdJwt.Net/         # Core SD-JWT implementation (RFC 9901)
-    SdJwt.Net.Vc/      # Verifiable Credentials (SD-JWT VC draft-16)
+    SdJwt.Net.Vc/      # Verifiable Credentials (SD-JWT VC draft-28)
     SdJwt.Net.VcDm/    # W3C Verifiable Credentials Data Model 2.0
     SdJwt.Net.StatusList/   # Credential lifecycle / revocation
     SdJwt.Net.Oid4Vci/ # Credential issuance protocol (OpenID4VCI 1.0)
@@ -259,15 +259,15 @@ The source projects are organized across five layers. `SdJwt.Net` is the foundat
 
 ```
 SdJwt.Net (Core - RFC 9901)
-   SdJwt.Net.Vc (SD-JWT VC draft-16)
-        SdJwt.Net.StatusList (Token Status List draft-20)
+   SdJwt.Net.Vc (SD-JWT VC draft-28)
+        SdJwt.Net.StatusList (Token Status List, RFC 10100)
    SdJwt.Net.VcDm (W3C VCDM 2.0 data model)
    SdJwt.Net.Oid4Vci (OpenID4VCI 1.0)
         SdJwt.Net.Oid4Vci.AspNetCore (Issuer reference server, not packaged)
    SdJwt.Net.Oid4Vp (OpenID4VP 1.0 + DC API + DCQL)
         SdJwt.Net.SiopV2 (Self-issued ID Tokens)
         SdJwt.Net.PresentationExchange (DIF PEX v2.1.1)
-   SdJwt.Net.OidFederation (OpenID Federation 1.0)
+   SdJwt.Net.OidFederation (OpenID Federation 1.1)
    SdJwt.Net.HAIP (HAIP final flow/profile validation)
    SdJwt.Net.Mdoc (ISO 18013-5 mDL/mdoc)
    SdJwt.Net.Wallet (Generic wallet with plugin architecture)

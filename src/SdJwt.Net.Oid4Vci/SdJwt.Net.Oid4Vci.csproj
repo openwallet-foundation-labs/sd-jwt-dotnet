@@ -51,6 +51,10 @@
         </ItemGroup>
 
         <ItemGroup>
+                <Compile Include="..\SdJwt.Net\Internal\SigningCertificates.cs" Link="Internal\SigningCertificates.cs" />
+        </ItemGroup>
+
+        <ItemGroup>
                 <None Include="README.md" Pack="true" PackagePath="README.md" />
                 <None Include="..\..\CHANGELOG.md" Pack="true" PackagePath="\" />
         </ItemGroup>

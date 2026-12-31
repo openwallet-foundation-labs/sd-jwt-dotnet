@@ -111,7 +111,13 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
     /// <returns>The format plugin if found.</returns>
     public ICredentialFormatPlugin? GetFormatPluginById(string formatId)
     {
-        return _formatPlugins.TryGetValue(formatId, out var plugin) ? plugin : null;
+        if (_formatPlugins.TryGetValue(formatId, out var plugin))
+        {
+            return plugin;
+        }
+
+        var alias = SdJwtVcFormatIds.GetAlias(formatId);
+        return alias != null && _formatPlugins.TryGetValue(alias, out plugin) ? plugin : null;
     }
 
     /// <summary>

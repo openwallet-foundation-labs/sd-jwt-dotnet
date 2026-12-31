@@ -1,4 +1,5 @@
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Internal;
 using SdJwt.Net.Oid4Vci.Models;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
@@ -522,7 +523,7 @@ public static class CNonceValidator
             try
             {
                 var chain = ExtractX5cChain(x5cObj);
-                return new HeaderKeyMaterial(new X509SecurityKey(chain[0]), chain);
+                return new HeaderKeyMaterial(SigningCertificates.GetVerificationKey(chain[0]), chain);
             }
             catch (Exception ex)
             {

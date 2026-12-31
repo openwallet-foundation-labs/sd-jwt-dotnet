@@ -103,6 +103,8 @@ options.ExpectedDcqlQuery = request.DcqlQuery;
 var result = await validator.ValidateAsync(response, "presentation_nonce_123", options);
 ```
 
+SD-JWT VCs must have the `dc+sd-jwt` type. To accept `vc+sd-jwt` credentials during a migration, set `options.AcceptLegacySdJwtVcTyp = true`.
+
 The validator enforces:
 
 -   DCQL model structure, including unique credential ids, valid claim paths, valid `claim_sets`, and valid `credential_sets` references.

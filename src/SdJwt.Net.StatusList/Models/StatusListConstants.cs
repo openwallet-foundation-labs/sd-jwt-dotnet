@@ -6,9 +6,9 @@ namespace SdJwt.Net.StatusList.Models;
 public static class StatusListConstants
 {
     /// <summary>
-    /// The implemented Token Status List draft version.
+    /// The implemented Token Status List specification.
     /// </summary>
-    public const string SpecificationVersion = "draft-ietf-oauth-status-list-20";
+    public const string SpecificationVersion = "RFC 10100";
 
     /// <summary>
     /// JWT media type for a Status List Token.
@@ -19,6 +19,11 @@ public static class StatusListConstants
     /// CWT media type for a Status List Token.
     /// </summary>
     public const string CwtMediaType = "application/statuslist+cwt";
+
+    /// <summary>
+    /// CoAP Content-Format ID registered for <see cref="CwtMediaType"/>.
+    /// </summary>
+    public const int CwtContentFormatId = 279;
 
     /// <summary>
     /// JWT type header for a Status List Token.

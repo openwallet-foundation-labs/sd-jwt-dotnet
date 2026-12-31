@@ -6,7 +6,7 @@
 | Maturity  | Stable                                                  |
 | Runnable  | Conceptual (paste into a console app)                   |
 | Packages  | SdJwt.Net.OidFederation, SdJwt.Net.Oid4Vp, SdJwt.Net.Vc |
-| Standards | OpenID Federation 1.0                                   |
+| Standards | OpenID Federation 1.1                                   |
 
 This example demonstrates how a verifier resolves trust for an unknown issuer using OpenID Federation:
 
@@ -141,4 +141,4 @@ Each entity statement can include `metadata_policy` that constrains what the sub
 ## Related
 
 - [Issuer - Wallet - Verifier](../credential-lifecycle/issuer-wallet-verifier.md) -- basic credential flow
-- [OpenID Federation spec](https://openid.net/specs/openid-federation-1_0.html)
+- [OpenID Federation spec](https://openid.net/specs/openid-federation-1_1.html)

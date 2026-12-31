@@ -1,17 +1,17 @@
 # Implementation Plan: Credential Lifecycle Controls
 
-|                    |                                                                                                                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**         | Accepted (partial - split into work packages)                                                                                                                               |
-| **Priority**       | P1 - Implement next (issuer/verifier lifecycle first)                                                                                                                       |
-| **Author**         | SD-JWT .NET Team                                                                                                                                                            |
-| **Created**        | 2026-03-04                                                                                                                                                                  |
-| **Reviewed**       | 2026-05-09                                                                                                                                                                  |
-| **Maturity**       | Spec-tracking (Token Status List is IETF draft-20, not yet RFC)                                                                                                             |
-| **Package**        | `SdJwt.Net.StatusList` (extension)                                                                                                                                          |
-| **New package?**   | Optional: `SdJwt.Net.StatusList.Bitstring` or `SdJwt.Net.VcDm.StatusList` for W3C Bitstring (deferred)                                                                      |
-| **Public API?**    | Yes                                                                                                                                                                         |
-| **Specifications** | [Token Status List draft-20](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/), [Bitstring Status List v1.0](https://www.w3.org/TR/vc-bitstring-status-list/) |
+|                    |                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Status**         | Accepted (partial - split into work packages)                                                                                                          |
+| **Priority**       | P1 - Implement next (issuer/verifier lifecycle first)                                                                                                  |
+| **Author**         | SD-JWT .NET Team                                                                                                                                       |
+| **Created**        | 2026-03-04                                                                                                                                             |
+| **Reviewed**       | 2026-05-09                                                                                                                                             |
+| **Maturity**       | Spec-tracking (RFC 10100, JWT format)                                                                                                                  |
+| **Package**        | `SdJwt.Net.StatusList` (extension)                                                                                                                     |
+| **New package?**   | Optional: `SdJwt.Net.StatusList.Bitstring` or `SdJwt.Net.VcDm.StatusList` for W3C Bitstring (deferred)                                                 |
+| **Public API?**    | Yes                                                                                                                                                    |
+| **Specifications** | [Token Status List, RFC 10100](https://www.rfc-editor.org/rfc/rfc10100), [Bitstring Status List v1.0](https://www.w3.org/TR/vc-bitstring-status-list/) |
 
 ---
 

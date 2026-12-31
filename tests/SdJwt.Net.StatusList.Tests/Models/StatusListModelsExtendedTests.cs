@@ -52,7 +52,7 @@ public class StatusListModelsExtendedTests
     [Fact]
     public void StatusTypeExtensions_FromValue_WithApplicationSpecificRange_ShouldReturnApplicationSpecific()
     {
-        // draft-ietf-oauth-status-list-20 reserves 0x03 and 0x0C through 0x0F as application-specific.
+        // RFC 10100 reserves 0x03 and 0x0C through 0x0F as application-specific.
         for (int value = 0x0C; value <= 0x0F; value++)
         {
             var result = StatusTypeExtensions.FromValue(value);

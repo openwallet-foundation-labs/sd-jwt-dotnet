@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Internal;
 
 namespace SdJwt.Net.Vc.Metadata;
 
@@ -82,15 +83,34 @@ public class X5cIssuerSigningKeyResolver : IJwtVcIssuerSigningKeyResolver
             throw new SecurityTokenException("No valid certificates found in the 'x5c' header.");
         }
 
-        var leafCertificate = certificates[0];
+        return Task.FromResult(ResolveSigningKey(certificates));
+    }
+
+    /// <summary>
+    /// Validates a certificate chain and returns the public key of its first certificate.
+    /// Use this for certificates that come from another header, such as COSE <c>x5chain</c>.
+    /// </summary>
+    /// <param name="certificateChain">The signing certificate, followed by any intermediate certificates.</param>
+    /// <returns>The verification key.</returns>
+    /// <exception cref="SecurityTokenException">The chain is empty or not trusted.</exception>
+    public SecurityKey ResolveSigningKey(IReadOnlyList<X509Certificate2> certificateChain)
+    {
+        if (certificateChain == null)
+        {
+            throw new ArgumentNullException(nameof(certificateChain));
+        }
+
+        if (certificateChain.Count == 0)
+        {
+            throw new SecurityTokenException("The certificate chain is empty.");
+        }
 
         if (_options.ValidateCertificateChain)
         {
-            ValidateChain(certificates);
+            ValidateChain(certificateChain);
         }
 
-        var key = new X509SecurityKey(leafCertificate);
-        return Task.FromResult<SecurityKey>(key);
+        return SigningCertificates.GetVerificationKey(certificateChain[0]);
     }
 
     private static List<string>? ExtractX5cHeader(JwtSecurityToken token)
@@ -155,24 +175,13 @@ public class X5cIssuerSigningKeyResolver : IJwtVcIssuerSigningKeyResolver
                 throw new SecurityTokenException("Invalid Base64 encoding in 'x5c' certificate.", ex);
             }
 
-            try
-            {
-#if NET9_0_OR_GREATER
-                certificates.Add(X509CertificateLoader.LoadCertificate(certBytes));
-#else
-                certificates.Add(new X509Certificate2(certBytes));
-#endif
-            }
-            catch (CryptographicException ex)
-            {
-                throw new SecurityTokenException("Invalid X.509 certificate in 'x5c' header.", ex);
-            }
+            certificates.Add(SigningCertificates.Load(certBytes));
         }
 
         return certificates;
     }
 
-    private void ValidateChain(List<X509Certificate2> certificates)
+    private void ValidateChain(IReadOnlyList<X509Certificate2> certificates)
     {
         var leafCertificate = certificates[0];
         using var chain = new X509Chain();

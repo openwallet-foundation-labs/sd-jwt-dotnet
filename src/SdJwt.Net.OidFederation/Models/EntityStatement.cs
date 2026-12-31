@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SdJwt.Net.OidFederation.Models;
 
 /// <summary>
-/// Represents an Entity Statement JWT as defined in OpenID Federation 1.0.
+/// Represents an Entity Statement JWT as defined in OpenID Federation 1.1.
 /// This is an endorsement signed by a superior entity about a subordinate entity.
 /// </summary>
 public class EntityStatement
@@ -113,7 +113,7 @@ public class EntityStatement
     }
 
     /// <summary>
-    /// Validates the entity statement according to OpenID Federation 1.0 requirements.
+    /// Validates the entity statement according to OpenID Federation 1.1 requirements.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown when the statement is invalid</exception>
     public void Validate()

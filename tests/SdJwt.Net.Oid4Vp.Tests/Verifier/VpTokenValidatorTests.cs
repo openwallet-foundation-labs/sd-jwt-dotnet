@@ -146,6 +146,44 @@ public class VpTokenValidatorTests : IDisposable
 
     #endregion
 
+    #region Legacy typ Tests
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidateVpTokenAsync_WithLegacyTyp_RequiresOptIn(bool acceptLegacySdJwtVcTyp)
+    {
+        // Arrange
+        var issuance = new SdIssuer(_issuerSigningKey, SecurityAlgorithms.EcdsaSha256).Issue(
+            new JwtPayload
+            {
+                ["iss"] = "https://issuer.example.com",
+                ["vct"] = "https://credentials.example.com/employee",
+                ["exp"] = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()
+            },
+            new SdIssuanceOptions(), _holderPublicJwk, "vc+sd-jwt");
+        var vpToken = new SdJwtHolder(issuance.Issuance).CreatePresentation(
+            _ => true,
+            new JwtPayload
+            {
+                [JwtRegisteredClaimNames.Aud] = _validClientId,
+                [JwtRegisteredClaimNames.Iat] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                [JwtRegisteredClaimNames.Nonce] = _validNonce
+            },
+            _holderPrivateKey,
+            SecurityAlgorithms.EcdsaSha256);
+        var options = GetValidOptions();
+        options.AcceptLegacySdJwtVcTyp = acceptLegacySdJwtVcTyp;
+
+        // Act
+        var result = await _validator.ValidateVpTokenAsync(vpToken, _validNonce, options);
+
+        // Assert
+        result.IsValid.Should().Be(acceptLegacySdJwtVcTyp, result.Error);
+    }
+
+    #endregion
+
     #region Constructor Tests
 
     [Fact]

@@ -1,3 +1,5 @@
+using System.Security.Cryptography.X509Certificates;
+
 namespace SdJwt.Net.Issuer;
 
 /// <summary>
@@ -28,4 +30,13 @@ public class SdIssuanceOptions
     /// When true, <see cref="DisclosureStructure"/> is ignored. Defaults to false.
     /// </summary>
     public bool MakeAllClaimsDisclosable { get; set; } = false;
+
+    /// <summary>
+    /// The signing certificate followed by any intermediates, published in the <c>x5c</c> header.
+    /// HAIP requires this for SD-JWT VC. Leave out the trust anchor; self-signed certificates are rejected.
+    /// </summary>
+    public IReadOnlyList<X509Certificate2>? SigningCertificateChain
+    {
+        get; set;
+    }
 }

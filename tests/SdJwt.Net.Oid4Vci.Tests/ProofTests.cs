@@ -284,6 +284,35 @@ public class ProofTests
     }
 
     [Fact]
+    public void CNonceValidator_ValidateProof_WithEcdsaX5cHeader_Success()
+    {
+        // Arrange
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var cert = new CertificateRequest("CN=oid4vci-proof-test", ecdsa, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var issuerUrl = "https://issuer.example.com";
+        var nonce = CNonceValidator.GenerateNonce();
+        var header = new JwtHeader(new SigningCredentials(new ECDsaSecurityKey(ecdsa), SecurityAlgorithms.EcdsaSha256))
+        {
+            ["typ"] = Oid4VciConstants.ProofJwtType,
+            ["x5c"] = new[] { Convert.ToBase64String(cert.RawData) }
+        };
+        var payload = new JwtPayload
+        {
+            ["aud"] = issuerUrl,
+            ["nonce"] = nonce,
+            ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+        };
+        var jwt = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(header, payload));
+
+        // Act
+        var result = CNonceValidator.ValidateProof(jwt, nonce, issuerUrl);
+
+        // Assert
+        Assert.Equal(nonce, result.Nonce);
+    }
+
+    [Fact]
     public void CNonceValidator_ValidateProof_WithX5cTrustValidation_SucceedsForTrustedRoot()
     {
         // Arrange

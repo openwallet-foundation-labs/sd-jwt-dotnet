@@ -535,4 +535,34 @@ public class FormatConstraintsCoverageTests
     }
 
     #endregion
+
+    [Fact]
+    public void FormatConstraints_Serialize_WritesCurrentSdJwtVcFormat()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(FormatConstraints.CreateForSdJwtVc());
+
+        Assert.Contains("\"dc+sd-jwt\"", json.Replace("\\u002B", "+"));
+        Assert.DoesNotContain("\"vc+sd-jwt\"", json.Replace("\\u002B", "+"));
+    }
+
+    [Fact]
+    public void FormatConstraints_WithLegacySdJwtVcFormat_AcceptsSdJwtVcCredentials()
+    {
+        var constraints = System.Text.Json.JsonSerializer.Deserialize<FormatConstraints>("{\"vc+sd-jwt\":{}}")!;
+
+        constraints.Validate();
+
+        Assert.True(constraints.SupportsFormat("dc+sd-jwt"));
+        Assert.True(constraints.SupportsFormat("vc+sd-jwt"));
+        Assert.Equal(new[] { "dc+sd-jwt", "vc+sd-jwt" }, constraints.GetSupportedFormats());
+        Assert.Equal(
+            new[] { "dc+sd-jwt", "vc+sd-jwt" },
+            new InputDescriptor { Id = "pid", Format = constraints }.GetAcceptedFormats());
+    }
+
+    [Fact]
+    public void FormatConstraints_WithCurrentSdJwtVcFormat_RejectsLegacyFormat()
+    {
+        Assert.False(FormatConstraints.CreateForSdJwtVc().SupportsFormat("vc+sd-jwt"));
+    }
 }

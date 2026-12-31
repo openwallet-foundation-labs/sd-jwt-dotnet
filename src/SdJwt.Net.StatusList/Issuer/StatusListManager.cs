@@ -1,22 +1,26 @@
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Internal;
 using SdJwt.Net.StatusList.Internal;
 using SdJwt.Net.StatusList.Models;
 using System.Collections;
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using StatusListModel = SdJwt.Net.StatusList.Models.StatusList;
 
 namespace SdJwt.Net.StatusList.Issuer;
 
 /// <summary>
-/// Manages the creation and signing of Status List Tokens according to draft-ietf-oauth-status-list-20.
+/// Manages the creation and signing of Status List Tokens according to RFC 10100.
 /// Provides scalable, privacy-preserving credential status management with compression and caching.
 /// </summary>
 public class StatusListManager
 {
     private readonly SecurityKey _signingKey;
     private readonly string _signingAlgorithm;
+    private readonly string[]? _x5c;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StatusListManager"/> class.
@@ -33,7 +37,23 @@ public class StatusListManager
     }
 
     /// <summary>
-    /// Creates a signed Status List Token according to draft-ietf-oauth-status-list-20.
+    /// Initializes a new instance of the <see cref="StatusListManager"/> class that publishes the signing certificate
+    /// chain in the <c>x5c</c> header, as HAIP requires for Status List Tokens.
+    /// </summary>
+    /// <param name="signingKey">The security key used to sign the Status List Token.</param>
+    /// <param name="signingAlgorithm">The JWT signing algorithm.</param>
+    /// <param name="certificateChain">The signing certificate followed by any intermediates. The trust anchor must be left out.</param>
+    public StatusListManager(SecurityKey signingKey, string signingAlgorithm, IReadOnlyList<X509Certificate2> certificateChain)
+        : this(signingKey, signingAlgorithm)
+    {
+        if (certificateChain == null)
+            throw new ArgumentNullException(nameof(certificateChain));
+
+        _x5c = SigningCertificates.EncodeChain(signingKey, certificateChain, nameof(certificateChain));
+    }
+
+    /// <summary>
+    /// Creates a signed Status List Token according to RFC 10100.
     /// </summary>
     /// <param name="subject">The subject (URI) of the Status List Token. Must equal the uri in referenced tokens.</param>
     /// <param name="statusValues">Array of status values for Referenced Tokens.</param>
@@ -52,33 +72,7 @@ public class StatusListManager
         string? aggregationUri = null,
         string? issuer = null)
     {
-        if (string.IsNullOrWhiteSpace(subject))
-            throw new ArgumentException("Subject cannot be null or empty", nameof(subject));
-        if (statusValues == null)
-            throw new ArgumentNullException(nameof(statusValues));
-        if (bits != 1 && bits != 2 && bits != 4 && bits != 8)
-            throw new ArgumentException("Bits must be 1, 2, 4, or 8", nameof(bits));
-
-        // Create compressed byte array according to specification
-        var encodedBits = await StatusListCodec.EncodeAsync(statusValues, bits);
-
-        // Create Status List structure
-        var statusList = new StatusListModel
-        {
-            Bits = bits,
-            List = encodedBits,
-            AggregationUri = aggregationUri
-        };
-
-        // Create the payload
-        var payload = new StatusListTokenPayload
-        {
-            Subject = subject,
-            IssuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            ExpiresAt = validUntil.HasValue ? ((DateTimeOffset)validUntil.Value).ToUnixTimeSeconds() : null,
-            TimeToLive = timeToLive,
-            StatusList = statusList
-        };
+        var payload = await CreatePayloadAsync(subject, statusValues, bits, validUntil, timeToLive, aggregationUri);
 
         return CreateJwtToken(payload, issuer);
     }
@@ -137,19 +131,7 @@ public class StatusListManager
         var statusList = JsonSerializer.Deserialize<StatusListModel>(statusListJson, SdJwtConstants.DefaultJsonSerializerOptions)
             ?? throw new InvalidOperationException("Failed to deserialize status list");
 
-        // Decompress and update status values
-        var currentValues = await StatusListCodec.DecodeAsync(statusList.List, statusList.Bits);
-
-        foreach (var update in updates)
-        {
-            var index = update.Key;
-            var newStatus = (byte)update.Value;
-
-            if (index < 0 || index >= currentValues.Length)
-                throw new ArgumentOutOfRangeException(nameof(updates), $"Index {index} is out of range");
-
-            currentValues[index] = newStatus;
-        }
+        var currentValues = await ApplyUpdatesAsync(statusList, updates);
 
         // Create new token with updated values
         var subject = jwt.Claims.FirstOrDefault(c => c.Type == JwtRegisteredClaimNames.Sub)?.Value
@@ -159,7 +141,7 @@ public class StatusListManager
         DateTime? validUntil = null;
         if (!string.IsNullOrEmpty(exp) && long.TryParse(exp, out var expValue))
         {
-            validUntil = DateTimeOffset.FromUnixTimeSeconds(expValue).DateTime;
+            validUntil = DateTimeOffset.FromUnixTimeSeconds(expValue).UtcDateTime;
         }
 
         var ttl = jwt.Claims.FirstOrDefault(c => c.Type == "ttl")?.Value;
@@ -170,7 +152,7 @@ public class StatusListManager
         }
 
         return await CreateStatusListTokenAsync(
-            subject, currentValues, statusList.Bits, validUntil, timeToLive, statusList.AggregationUri);
+            subject, currentValues, statusList.Bits, validUntil, timeToLive, statusList.AggregationUri, jwt.Issuer);
     }
 
     /// <summary>
@@ -237,11 +219,13 @@ public class StatusListManager
         {
             [JwtHeaderParameterNames.Typ] = StatusListConstants.JwtType
         };
+        if (_x5c != null)
+            header[JwtHeaderParameterNames.X5c] = _x5c;
 
         var claims = new List<Claim>
                 {
             new(JwtRegisteredClaimNames.Sub, payload.Subject),
-            new(JwtRegisteredClaimNames.Iat, payload.IssuedAt.ToString()),
+            new(JwtRegisteredClaimNames.Iat, payload.IssuedAt.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
             new("status_list", JsonSerializer.Serialize(payload.StatusList, SdJwtConstants.DefaultJsonSerializerOptions), JsonClaimValueTypes.Json)
         };
 
@@ -249,15 +233,125 @@ public class StatusListManager
             claims.Add(new(JwtRegisteredClaimNames.Iss, issuer));
 
         if (payload.ExpiresAt.HasValue)
-            claims.Add(new(JwtRegisteredClaimNames.Exp, payload.ExpiresAt.Value.ToString()));
+            claims.Add(new(JwtRegisteredClaimNames.Exp, payload.ExpiresAt.Value.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
 
         if (payload.TimeToLive.HasValue)
-            claims.Add(new("ttl", payload.TimeToLive.Value.ToString()));
+            claims.Add(new("ttl", payload.TimeToLive.Value.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
 
         var jwtPayload = new JwtPayload(claims);
         var token = new JwtSecurityToken(header, jwtPayload);
 
         return tokenHandler.WriteToken(token);
+    }
+
+    /// <summary>
+    /// Creates a Status List Token in CWT format (RFC 10100 Section 5.2).
+    /// Asymmetric keys produce a COSE_Sign1 message and symmetric keys a COSE_Mac0 message.
+    /// </summary>
+    /// <param name="subject">The URI of the Status List Token. It must equal the uri in the Referenced Tokens.</param>
+    /// <param name="statusValues">The status values, one per Referenced Token.</param>
+    /// <param name="bits">The number of bits per status: 1, 2, 4, or 8.</param>
+    /// <param name="validUntil">Optional expiration time.</param>
+    /// <param name="timeToLive">Optional maximum cache time in seconds.</param>
+    /// <param name="aggregationUri">Optional URI of the Status List Aggregation.</param>
+    /// <param name="issuer">Optional issuer identifier.</param>
+    /// <returns>The binary token. Serve it as <c>application/statuslist+cwt</c>.</returns>
+    /// <exception cref="NotSupportedException">The signing algorithm has no supported COSE equivalent.</exception>
+    public async Task<byte[]> CreateStatusListCwtAsync(
+        string subject,
+        byte[] statusValues,
+        int bits = 1,
+        DateTime? validUntil = null,
+        int? timeToLive = null,
+        string? aggregationUri = null,
+        string? issuer = null)
+    {
+        var payload = await CreatePayloadAsync(subject, statusValues, bits, validUntil, timeToLive, aggregationUri);
+        var certificateChain = _x5c?.Select(Convert.FromBase64String).ToArray();
+
+        return StatusListCwt.Encode(payload, issuer, _signingKey, _signingAlgorithm, certificateChain);
+    }
+
+    /// <summary>
+    /// Updates statuses in a Status List Token in CWT format and signs it again with a new issue time.
+    /// </summary>
+    /// <param name="existingToken">The token to update. Its signature is not verified.</param>
+    /// <param name="updates">The new status for each index.</param>
+    /// <returns>The updated binary token.</returns>
+    public async Task<byte[]> UpdateStatusListCwtAsync(byte[] existingToken, Dictionary<int, StatusType> updates)
+    {
+        if (existingToken == null || existingToken.Length == 0)
+            throw new ArgumentException("Existing token cannot be null or empty", nameof(existingToken));
+        if (updates == null || updates.Count == 0)
+            throw new ArgumentException("Updates cannot be null or empty", nameof(updates));
+
+        var token = StatusListCwt.Decode(existingToken);
+        var payload = token.Payload;
+        var statusValues = await ApplyUpdatesAsync(payload.StatusList, updates);
+        DateTime? validUntil = payload.ExpiresAt.HasValue
+            ? DateTimeOffset.FromUnixTimeSeconds(payload.ExpiresAt.Value).UtcDateTime
+            : null;
+
+        return await CreateStatusListCwtAsync(
+            payload.Subject, statusValues, payload.StatusList.Bits, validUntil, payload.TimeToLive, payload.StatusList.AggregationUri, token.Issuer);
+    }
+
+    private static async Task<StatusListTokenPayload> CreatePayloadAsync(
+        string subject,
+        byte[] statusValues,
+        int bits,
+        DateTime? validUntil,
+        int? timeToLive,
+        string? aggregationUri)
+    {
+        if (string.IsNullOrWhiteSpace(subject))
+            throw new ArgumentException("Subject cannot be null or empty", nameof(subject));
+        if (statusValues == null)
+            throw new ArgumentNullException(nameof(statusValues));
+        if (bits != 1 && bits != 2 && bits != 4 && bits != 8)
+            throw new ArgumentException("Bits must be 1, 2, 4, or 8", nameof(bits));
+        if (timeToLive <= 0)
+            throw new ArgumentException("Time to live must be a positive number of seconds", nameof(timeToLive));
+        foreach (var statusValue in statusValues)
+            EnsureStatusFits(statusValue, bits, nameof(statusValues));
+
+        // Create compressed byte array according to specification
+        var encodedBits = await StatusListCodec.EncodeAsync(statusValues, bits);
+
+        // Create Status List structure
+        var statusList = new StatusListModel
+        {
+            Bits = bits,
+            List = encodedBits,
+            AggregationUri = aggregationUri
+        };
+
+        return new StatusListTokenPayload
+        {
+            Subject = subject,
+            IssuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            ExpiresAt = validUntil.HasValue ? ((DateTimeOffset)validUntil.Value).ToUnixTimeSeconds() : null,
+            TimeToLive = timeToLive,
+            StatusList = statusList
+        };
+    }
+
+    private static async Task<byte[]> ApplyUpdatesAsync(StatusListModel statusList, Dictionary<int, StatusType> updates)
+    {
+        var statusValues = await StatusListCodec.DecodeAsync(statusList.List, statusList.Bits);
+
+        foreach (var update in updates)
+        {
+            var index = update.Key;
+            EnsureStatusFits((int)update.Value, statusList.Bits, nameof(updates));
+
+            if (index < 0 || index >= statusValues.Length)
+                throw new ArgumentOutOfRangeException(nameof(updates), $"Index {index} is out of range");
+
+            statusValues[index] = (byte)update.Value;
+        }
+
+        return statusValues;
     }
 
     #region Safe API Methods for Production Use
@@ -349,6 +443,7 @@ public class StatusListManager
                 $"Credential index {credentialIndex} with {bitsPerCredential} bits would exceed BitArray length {statusBits.Length}");
 
         var statusValue = (int)status;
+        EnsureStatusFits(statusValue, bitsPerCredential, nameof(status));
 
         // Set bits for this credential (little-endian format)
         for (int bit = 0; bit < bitsPerCredential; bit++)
@@ -399,6 +494,16 @@ public class StatusListManager
     }
 
     #endregion
+
+    /// <summary>
+    /// Rejects status values that the list cannot represent. Truncating them would change their meaning,
+    /// for example SUSPENDED (0x02) would be stored as VALID (0x00) in a 1-bit list.
+    /// </summary>
+    private static void EnsureStatusFits(int statusValue, int bits, string parameterName)
+    {
+        if (statusValue < 0 || statusValue >= 1 << bits)
+            throw new ArgumentException($"Status value {statusValue} cannot be represented with {bits} bit(s) per token", parameterName);
+    }
 
     /// <summary>
     /// Converts BitArray to status values based on bit size.

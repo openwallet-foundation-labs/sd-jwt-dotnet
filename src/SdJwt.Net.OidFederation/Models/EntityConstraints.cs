@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SdJwt.Net.OidFederation.Models;
 
 /// <summary>
-/// Represents entity constraints as defined in OpenID Federation 1.0.
+/// Represents entity constraints as defined in OpenID Federation 1.1.
 /// Used to define operational limitations for federation entities.
 /// </summary>
 public class EntityConstraints

@@ -21,4 +21,18 @@ public class SdJwtVcMeta : IDcqlMeta
     {
         get; set;
     }
+
+    /// <summary>
+    /// Determines whether a credential is of one of the accepted types. SD-JWT VC treats a credential as being of
+    /// the type in <c>vct</c> and of every type in <c>aka_vcts</c>.
+    /// </summary>
+    /// <param name="vct">The <c>vct</c> value of the verified credential.</param>
+    /// <param name="akaVcts">The <c>aka_vcts</c> values of the verified credential, if any.</param>
+    /// <returns><see langword="true"/> if any type of the credential is accepted.</returns>
+    public bool MatchesType(string? vct, IEnumerable<string>? akaVcts = null)
+    {
+        return VctValues != null &&
+            (VctValues.Contains(vct, StringComparer.Ordinal) ||
+             akaVcts?.Any(type => VctValues.Contains(type, StringComparer.Ordinal)) == true);
+    }
 }

@@ -11,7 +11,7 @@ public record StoredCredential
     public string Id { get; set; } = string.Empty;
 
     /// <summary>
-    /// The credential format (e.g., "vc+sd-jwt", "mso_mdoc").
+    /// The credential format (e.g., "dc+sd-jwt", "mso_mdoc").
     /// </summary>
     public string Format { get; set; } = string.Empty;
 

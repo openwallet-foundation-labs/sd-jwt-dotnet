@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 using SdJwt.Net.Vc.Models;
 
@@ -62,27 +60,15 @@ public class JwtVcIssuerMetadataResolver(HttpClient httpClient, JwtVcIssuerMetad
             throw new InvalidOperationException("Issuer identifier must be an HTTPS URL with no query or fragment.");
         }
 
-        ValidateHostSafety(issuerUri.Host);
+        if (HasDotSegments(issuer))
+        {
+            throw new InvalidOperationException("Issuer identifier path must not contain dot-segments.");
+        }
+
         var metadataUri = BuildWellKnownUri(issuerUri);
-        ValidateHostSafety(metadataUri.Host);
-
-        using var response = await _httpClient.GetAsync(metadataUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK)
-        {
-            throw new InvalidOperationException($"Issuer metadata endpoint returned HTTP {(int)response.StatusCode}.");
-        }
-
-        var contentType = response.Content.Headers.ContentType?.MediaType;
-        if (!string.Equals(contentType, "application/json", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Issuer metadata endpoint must return application/json.");
-        }
-
-        var payloadBytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-        if (payloadBytes.Length > _options.MaxResponseBytes)
-        {
-            throw new InvalidOperationException("Issuer metadata response exceeds configured size limit.");
-        }
+        var payloadBytes = await RemoteDocumentClient.GetAsync(
+            _httpClient, metadataUri, "application/json", _options.MaxResponseBytes, _options.AllowPrivateHosts,
+            "Issuer metadata", cancellationToken).ConfigureAwait(false);
 
         var rawJson = System.Text.Encoding.UTF8.GetString(payloadBytes);
         var metadata = JsonSerializer.Deserialize<JwtVcIssuerMetadata>(rawJson, SdJwtConstants.DefaultJsonSerializerOptions)
@@ -118,7 +104,7 @@ public class JwtVcIssuerMetadataResolver(HttpClient httpClient, JwtVcIssuerMetad
             {
                 throw new InvalidOperationException("'jwks_uri' must be an absolute HTTPS URL.");
             }
-            ValidateHostSafety(jwksUri.Host);
+            RemoteDocumentClient.ValidateUrl(jwksUri, _options.AllowPrivateHosts);
         }
 
         if (hasJwks && (metadata.Jwks!.Keys == null || metadata.Jwks.Keys.Length == 0))
@@ -148,52 +134,13 @@ public class JwtVcIssuerMetadataResolver(HttpClient httpClient, JwtVcIssuerMetad
         return builder.Uri;
     }
 
-    private void ValidateHostSafety(string host)
+    // Uri removes dot-segments while parsing, so this has to look at the original string
+    private static bool HasDotSegments(string issuer)
     {
-        if (_options.AllowPrivateHosts)
-        {
-            return;
-        }
-
-        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Localhost endpoints are not allowed for metadata retrieval.");
-        }
-
-        if (IPAddress.TryParse(host, out var ipAddress) && IsPrivateAddress(ipAddress))
-        {
-            throw new InvalidOperationException("Private IP hosts are not allowed for metadata retrieval.");
-        }
-    }
-
-    private static bool IsPrivateAddress(IPAddress ipAddress)
-    {
-        if (IPAddress.IsLoopback(ipAddress))
-        {
-            return true;
-        }
-
-        if (ipAddress.AddressFamily == AddressFamily.InterNetwork)
-        {
-            var bytes = ipAddress.GetAddressBytes();
-            if (bytes[0] == 10)
-                return true;
-            if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
-                return true;
-            if (bytes[0] == 192 && bytes[1] == 168)
-                return true;
-            if (bytes[0] == 127)
-                return true;
-        }
-
-        if (ipAddress.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            if (ipAddress.IsIPv6LinkLocal || ipAddress.IsIPv6SiteLocal)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        var path = issuer[(issuer.IndexOf("//", StringComparison.Ordinal) + 2)..];
+        return path.Replace("%2e", ".", StringComparison.OrdinalIgnoreCase)
+            .Split('/', '\\')
+            .Skip(1)
+            .Any(segment => segment is "." or "..");
     }
 }

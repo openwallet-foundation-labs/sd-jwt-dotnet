@@ -2,9 +2,11 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Internal;
 using SdJwt.Net.StatusList.Internal;
 using SdJwt.Net.StatusList.Models;
 using System.IdentityModel.Tokens.Jwt;
+using System.Text;
 using System.Text.Json;
 using StatusListModel = SdJwt.Net.StatusList.Models.StatusList;
 
@@ -12,10 +14,12 @@ namespace SdJwt.Net.StatusList.Verifier;
 
 /// <summary>
 /// Provides status checking functionality for Referenced Tokens using Status List Tokens
-/// according to draft-ietf-oauth-status-list-20.
+/// according to RFC 10100.
 /// </summary>
 public class StatusListVerifier : IDisposable
 {
+    private static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(5);
+
     private readonly HttpClient _httpClient;
     private readonly IMemoryCache _memoryCache;
     private readonly ILogger _logger;
@@ -57,10 +61,10 @@ public class StatusListVerifier : IDisposable
     }
 
     /// <summary>
-    /// Checks the status of a Referenced Token using its status claim according to draft-ietf-oauth-status-list-20.
+    /// Checks the status of a Referenced Token using its status claim according to RFC 10100.
     /// </summary>
     /// <remarks>
-    /// Per draft-ietf-oauth-status-list-20: Status List validation MUST NOT be performed
+    /// Per RFC 10100: Status List validation MUST NOT be performed
     /// if the Referenced Token's own validation (signature, structural validity, expiry) has
     /// already failed. Callers are responsible for validating the Referenced Token before calling
     /// this method.
@@ -170,13 +174,11 @@ public class StatusListVerifier : IDisposable
 
         _logger.LogDebug("Fetching Status List Aggregation from URI {Uri}", aggregationUri);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, aggregationUri);
-        request.Headers.Add("Accept", "application/json");
-
-        var response = await ExecuteWithRetryAsync(() => _httpClient.SendAsync(request), options.RetryPolicy);
+        using var response = await ExecuteWithRetryAsync(
+            () => SendAsync(aggregationUri, "application/json"), options.RetryPolicy);
         response.EnsureSuccessStatusCode();
 
-        var json = await response.Content.ReadAsStringAsync();
+        var json = await ReadContentAsync(response, options, "Status List Aggregation");
         var aggregation = JsonSerializer.Deserialize<StatusListAggregation>(json, SdJwtConstants.DefaultJsonSerializerOptions);
 
         if (aggregation?.StatusLists == null || aggregation.StatusLists.Length == 0)
@@ -187,15 +189,17 @@ public class StatusListVerifier : IDisposable
 
     /// <summary>
     /// Retrieves a Status List Token from the specified URI with caching support.
-    /// Implements the HTTP fetching rules per draft-ietf-oauth-status-list-20,
+    /// Implements the HTTP fetching rules per RFC 10100,
     /// including Accept header negotiation, conditional requests, and TTL-based caching.
     /// </summary>
-    private async Task<string> GetStatusListTokenAsync(string uri, StatusListOptions options)
+    private async Task<byte[]> GetStatusListTokenAsync(string uri, StatusListOptions options)
     {
-        var cacheKey = $"status_list:{uri}";
+        // The same URI can serve both formats, so they are cached separately
+        var cacheKey = $"status_list:{options.TokenFormat}:{uri}";
+        var etagKey = $"etag:{options.TokenFormat}:{uri}";
 
         // Check cache first
-        if (options.CacheStatusLists && _memoryCache.TryGetValue(cacheKey, out string? cachedToken))
+        if (options.CacheStatusLists && _memoryCache.TryGetValue(cacheKey, out byte[]? cachedToken))
         {
             _logger.LogDebug("Retrieved Status List Token from cache for URI {Uri}", uri);
             return cachedToken!;
@@ -203,24 +207,20 @@ public class StatusListVerifier : IDisposable
 
         _logger.LogDebug("Fetching Status List Token from URI {Uri}", uri);
 
-        // Prepare HTTP request with appropriate Accept header
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Add("Accept", $"{StatusListConstants.JwtMediaType}, {StatusListConstants.CwtMediaType}");
-
-        // Add custom headers
-        foreach (var header in options.CustomHeaders)
-        {
-            request.Headers.Add(header.Key, header.Value);
-        }
+        var mediaType = options.TokenFormat == StatusListTokenFormat.Cwt
+            ? StatusListConstants.CwtMediaType
+            : StatusListConstants.JwtMediaType;
+        var headers = new Dictionary<string, string>(options.CustomHeaders);
 
         // Use conditional requests if enabled
-        if (options.UseConditionalRequests && _memoryCache.TryGetValue($"etag:{uri}", out string? etag))
+        if (options.UseConditionalRequests && _memoryCache.TryGetValue(etagKey, out string? etag) && etag != null)
         {
-            request.Headers.Add("If-None-Match", etag);
+            headers["If-None-Match"] = etag;
         }
 
         // Perform request with retry logic
-        var response = await ExecuteWithRetryAsync(() => _httpClient.SendAsync(request), options.RetryPolicy);
+        using var response = await ExecuteWithRetryAsync(
+            () => SendAsync(uri, mediaType, headers), options.RetryPolicy);
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotModified)
         {
@@ -231,7 +231,7 @@ public class StatusListVerifier : IDisposable
 
         response.EnsureSuccessStatusCode();
 
-        var statusListToken = await response.Content.ReadAsStringAsync();
+        var statusListToken = await ReadBytesAsync(response, options, "Status List Token");
 
         // Cache the result with TTL considerations
         if (options.CacheStatusLists)
@@ -240,12 +240,12 @@ public class StatusListVerifier : IDisposable
             var cacheDuration = options.CacheDuration;
             try
             {
-                var tokenHandler = new JwtSecurityTokenHandler();
-                var jwt = tokenHandler.ReadJwtToken(statusListToken);
-                var ttlClaim = jwt.Claims.FirstOrDefault(c => c.Type == "ttl")?.Value;
-                if (!string.IsNullOrEmpty(ttlClaim) && int.TryParse(ttlClaim, out var ttl) && ttl > 0)
+                var ttl = options.TokenFormat == StatusListTokenFormat.Cwt
+                    ? StatusListCwt.Decode(statusListToken).Payload.TimeToLive
+                    : ReadTimeToLive(new JwtSecurityTokenHandler().ReadJwtToken(Encoding.UTF8.GetString(statusListToken)));
+                if (ttl > 0)
                 {
-                    cacheDuration = TimeSpan.FromSeconds(Math.Min(ttl, (int)cacheDuration.TotalSeconds));
+                    cacheDuration = TimeSpan.FromSeconds(Math.Min(ttl.Value, (int)cacheDuration.TotalSeconds));
                 }
             }
             catch (Exception ex)
@@ -264,7 +264,7 @@ public class StatusListVerifier : IDisposable
             // Cache ETag for conditional requests
             if (response.Headers.ETag != null)
             {
-                _memoryCache.Set($"etag:{uri}", response.Headers.ETag.Tag, cacheOptions);
+                _memoryCache.Set(etagKey, response.Headers.ETag.Tag, cacheOptions);
             }
 
             _logger.LogDebug("Cached Status List Token for URI {Uri} with duration {Duration}", uri, cacheDuration);
@@ -274,9 +274,103 @@ public class StatusListVerifier : IDisposable
     }
 
     /// <summary>
-    /// Parses and validates a Status List Token according to draft-ietf-oauth-status-list-20.
+    /// Parses and validates a Status List Token according to RFC 10100.
     /// </summary>
-    private async Task<StatusListTokenPayload> ParseAndValidateStatusListTokenAsync(
+    private static async Task<StatusListTokenPayload> ParseAndValidateStatusListTokenAsync(
+        byte[] statusListToken,
+        Func<string, Task<SecurityKey>> issuerKeyProvider,
+        string expectedSubject,
+        StatusListOptions options,
+        string? credentialIssuer)
+    {
+        var payload = options.TokenFormat == StatusListTokenFormat.Cwt
+            ? await ValidateCwtAsync(statusListToken, issuerKeyProvider, expectedSubject, options, credentialIssuer)
+            : await ValidateJwtAsync(Encoding.UTF8.GetString(statusListToken), issuerKeyProvider, expectedSubject, options, credentialIssuer);
+
+        // Check token age
+        if (options.MaxStatusListAge > TimeSpan.Zero)
+        {
+            var tokenAge = DateTime.UtcNow - DateTimeOffset.FromUnixTimeSeconds(payload.IssuedAt).DateTime;
+            if (tokenAge > options.MaxStatusListAge)
+            {
+                throw new SecurityTokenException($"Status List Token is too old: {tokenAge.TotalHours:F1} hours");
+            }
+        }
+
+        // Validate status list structure
+        var statusList = payload.StatusList;
+        if (statusList.Bits != 1 && statusList.Bits != 2 && statusList.Bits != 4 && statusList.Bits != 8)
+            throw new SecurityTokenException($"Invalid bits value: {statusList.Bits}. Must be 1, 2, 4, or 8");
+
+        if (string.IsNullOrEmpty(statusList.List))
+            throw new SecurityTokenException("Status List lst field is required");
+
+        return payload;
+    }
+
+    private static async Task<StatusListTokenPayload> ValidateCwtAsync(
+        byte[] statusListToken,
+        Func<string, Task<SecurityKey>> issuerKeyProvider,
+        string expectedSubject,
+        StatusListOptions options,
+        string? credentialIssuer)
+    {
+        var token = StatusListCwt.Decode(statusListToken);
+        var payload = token.Payload;
+        EnsureExpectedParties(payload.Subject, token.Issuer, expectedSubject, options, credentialIssuer);
+
+        SecurityKey signingKey;
+        if (options.CwtSigningKeyResolver != null)
+        {
+            signingKey = await options.CwtSigningKeyResolver(token.CreateKeyContext())
+                ?? throw new SecurityTokenException("No signing key was resolved for the Status List Token");
+        }
+        else
+        {
+            signingKey = await issuerKeyProvider(string.IsNullOrEmpty(token.Issuer) ? payload.Subject : token.Issuer);
+        }
+
+        token.VerifySignature(signingKey);
+
+        if (options.ValidateStatusListTiming)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var clockSkew = (long)ClockSkew.TotalSeconds;
+            if (payload.ExpiresAt < now - clockSkew)
+                throw new SecurityTokenExpiredException("Status List Token has expired");
+            if (token.NotBefore > now + clockSkew)
+                throw new SecurityTokenNotYetValidException("Status List Token is not valid yet");
+        }
+
+        return payload;
+    }
+
+    private static void EnsureExpectedParties(
+        string? subject,
+        string? issuer,
+        string expectedSubject,
+        StatusListOptions options,
+        string? credentialIssuer)
+    {
+        // Validate subject matches expected URI
+        if (subject != expectedSubject)
+        {
+            throw new SecurityTokenException($"Subject claim mismatch: expected '{expectedSubject}', found '{subject}'");
+        }
+
+        if (options.ValidateStatusListIssuer && !string.Equals(issuer, credentialIssuer, StringComparison.Ordinal))
+        {
+            throw new SecurityTokenException("Status List Token issuer does not match the credential issuer");
+        }
+    }
+
+    private static int? ReadTimeToLive(JwtSecurityToken jwt)
+    {
+        var claim = jwt.Claims.FirstOrDefault(c => c.Type == "ttl")?.Value;
+        return int.TryParse(claim, out var ttl) ? ttl : null;
+    }
+
+    private static async Task<StatusListTokenPayload> ValidateJwtAsync(
         string statusListToken,
         Func<string, Task<SecurityKey>> issuerKeyProvider,
         string expectedSubject,
@@ -294,20 +388,15 @@ public class StatusListVerifier : IDisposable
             throw new SecurityTokenException($"Invalid token type: expected '{StatusListConstants.JwtType}', found '{unvalidatedToken.Header.Typ}'");
         }
 
-        // Validate subject matches expected URI
-        if (unvalidatedToken.Subject != expectedSubject)
-        {
-            throw new SecurityTokenException($"Subject claim mismatch: expected '{expectedSubject}', found '{unvalidatedToken.Subject}'");
-        }
-
-        if (options.ValidateStatusListIssuer &&
-            !string.Equals(unvalidatedToken.Issuer, credentialIssuer, StringComparison.Ordinal))
-        {
-            throw new SecurityTokenException("Status List Token issuer does not match the credential issuer");
-        }
+        EnsureExpectedParties(unvalidatedToken.Subject, unvalidatedToken.Issuer, expectedSubject, options, credentialIssuer);
 
         SecurityKey signingKey;
-        if (!string.IsNullOrEmpty(unvalidatedToken.Issuer))
+        if (options.SigningKeyResolver != null)
+        {
+            signingKey = await options.SigningKeyResolver(unvalidatedToken)
+                ?? throw new SecurityTokenException("No signing key was resolved for the Status List Token");
+        }
+        else if (!string.IsNullOrEmpty(unvalidatedToken.Issuer))
         {
             signingKey = await issuerKeyProvider(unvalidatedToken.Issuer);
         }
@@ -324,8 +413,10 @@ public class StatusListVerifier : IDisposable
             ValidIssuer = credentialIssuer,
             ValidateAudience = false,
             ValidateLifetime = options.ValidateStatusListTiming,
+            // RFC 10100 only recommends exp. Without it, MaxStatusListAge limits how old the token can be.
+            RequireExpirationTime = false,
             IssuerSigningKey = signingKey,
-            ClockSkew = TimeSpan.FromMinutes(5)
+            ClockSkew = ClockSkew
         };
 
         var principal = tokenHandler.ValidateToken(statusListToken, validationParameters, out var validatedToken);
@@ -339,29 +430,12 @@ public class StatusListVerifier : IDisposable
         if (string.IsNullOrEmpty(iatClaim) || !long.TryParse(iatClaim, out var iat))
             throw new SecurityTokenException("Status List Token must have a valid iat claim");
 
-        // Check token age
-        if (options.MaxStatusListAge > TimeSpan.Zero)
-        {
-            var tokenAge = DateTime.UtcNow - DateTimeOffset.FromUnixTimeSeconds(iat).DateTime;
-            if (tokenAge > options.MaxStatusListAge)
-            {
-                throw new SecurityTokenException($"Status List Token is too old: {tokenAge.TotalHours:F1} hours");
-            }
-        }
-
         // Extract and validate Status List
         var statusListClaim = jwt.Claims.FirstOrDefault(c => c.Type == "status_list")?.Value
             ?? throw new SecurityTokenException("status_list claim not found in token");
 
         var statusList = JsonSerializer.Deserialize<StatusListModel>(statusListClaim, SdJwtConstants.DefaultJsonSerializerOptions)
             ?? throw new SecurityTokenException("Failed to deserialize status_list claim");
-
-        // Validate status list structure
-        if (statusList.Bits != 1 && statusList.Bits != 2 && statusList.Bits != 4 && statusList.Bits != 8)
-            throw new SecurityTokenException($"Invalid bits value: {statusList.Bits}. Must be 1, 2, 4, or 8");
-
-        if (string.IsNullOrEmpty(statusList.List))
-            throw new SecurityTokenException("Status List lst field is required");
 
         // Extract optional claims
         var expClaim = jwt.Claims.FirstOrDefault(c => c.Type == JwtRegisteredClaimNames.Exp)?.Value;
@@ -371,19 +445,12 @@ public class StatusListVerifier : IDisposable
             exp = expValue;
         }
 
-        var ttlClaim = jwt.Claims.FirstOrDefault(c => c.Type == "ttl")?.Value;
-        int? ttl = null;
-        if (!string.IsNullOrEmpty(ttlClaim) && int.TryParse(ttlClaim, out var ttlValue))
-        {
-            ttl = ttlValue;
-        }
-
         return new StatusListTokenPayload
         {
             Subject = jwt.Subject,
             IssuedAt = iat,
             ExpiresAt = exp,
-            TimeToLive = ttl,
+            TimeToLive = ReadTimeToLive(jwt),
             StatusList = statusList
         };
     }
@@ -399,7 +466,7 @@ public class StatusListVerifier : IDisposable
         var statusList = payload.StatusList;
 
         // Decompress Status List
-        var statusValues = await StatusListCodec.DecodeAsync(statusList.List, statusList.Bits);
+        var statusValues = await StatusListCodec.DecodeAsync(statusList.List, statusList.Bits, options.MaxDecompressedBytes);
 
         // Check if token index is within range
         if (tokenIndex >= statusValues.Length)
@@ -427,6 +494,31 @@ public class StatusListVerifier : IDisposable
     /// <summary>
     /// Executes an operation with retry logic.
     /// </summary>
+    /// <summary>
+    /// Sends a GET request. A request message cannot be sent twice, so every attempt needs its own.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAsync(string uri, string accept, Dictionary<string, string>? headers = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Add("Accept", accept);
+        foreach (var header in headers ?? new Dictionary<string, string>())
+        {
+            request.Headers.Add(header.Key, header.Value);
+        }
+
+        return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+    }
+
+    private async Task<string> ReadContentAsync(HttpResponseMessage response, StatusListOptions options, string description)
+    {
+        return Encoding.UTF8.GetString(await ReadBytesAsync(response, options, description));
+    }
+
+    private Task<byte[]> ReadBytesAsync(HttpResponseMessage response, StatusListOptions options, string description)
+    {
+        return BoundedHttpContent.ReadAsync(response.Content, options.MaxResponseBytes, _httpClient.Timeout, description);
+    }
+
     private async Task<T> ExecuteWithRetryAsync<T>(Func<Task<T>> operation, RetryPolicy retryPolicy)
     {
         var lastException = new Exception();

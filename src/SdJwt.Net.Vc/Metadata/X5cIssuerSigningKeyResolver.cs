@@ -17,7 +17,7 @@ public class X5cIssuerSigningKeyResolverOptions
     public bool ValidateCertificateChain { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the trusted root certificates for chain validation.
+    /// Gets the trusted root certificates for chain validation. If any are set, only these roots are trusted.
     /// When empty, the system certificate store is used.
     /// </summary>
     public X509Certificate2Collection TrustedRoots { get; } = new();
@@ -200,27 +200,12 @@ public class X5cIssuerSigningKeyResolver : IJwtVcIssuerSigningKeyResolver
             chain.ChainPolicy.ExtraStore.Add(certificates[i]);
         }
 
-        // Add trusted roots
-#if !NETSTANDARD2_1
-        if (_options.TrustedRoots.Count > 0)
-        {
-            chain.ChainPolicy.CustomTrustStore.AddRange(_options.TrustedRoots);
-            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-        }
-#else
-        // CustomTrustStore is not available on netstandard2.1;
-        // trusted roots are added to ExtraStore instead.
-        if (_options.TrustedRoots.Count > 0)
-        {
-            chain.ChainPolicy.ExtraStore.AddRange(_options.TrustedRoots);
-        }
-#endif
-
-        if (!chain.Build(leafCertificate))
+        if (!CertificateChains.Build(chain, leafCertificate, _options.TrustedRoots))
         {
             var errors = chain.ChainStatus
                 .Select(s => s.StatusInformation)
-                .Where(s => !string.IsNullOrEmpty(s));
+                .Where(s => !string.IsNullOrEmpty(s))
+                .DefaultIfEmpty("The chain does not end in a trusted root.");
             throw new SecurityTokenException(
                 $"Certificate chain validation failed: {string.Join("; ", errors)}");
         }

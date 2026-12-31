@@ -218,96 +218,10 @@ public class DefaultCoseCryptoProvider : ICoseCryptoProvider
         };
     }
 
-    private static byte[] SignDataP1363(ECDsa ecdsa, byte[] data, HashAlgorithmName hashAlgorithm)
-    {
-#if NETSTANDARD2_1
-        // netstandard2.1 doesn't support DSASignatureFormat, so we need to convert DER to P1363
-        var derSignature = ecdsa.SignData(data, hashAlgorithm);
-        return ConvertDerToP1363(derSignature, ecdsa.KeySize);
-#else
-        return ecdsa.SignData(data, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-#endif
-    }
+    // ECDsa uses the IEEE P1363 format that COSE requires unless another format is requested.
+    private static byte[] SignDataP1363(ECDsa ecdsa, byte[] data, HashAlgorithmName hashAlgorithm) =>
+        ecdsa.SignData(data, hashAlgorithm);
 
-    private static bool VerifyDataP1363(ECDsa ecdsa, byte[] data, byte[] signature, HashAlgorithmName hashAlgorithm)
-    {
-#if NETSTANDARD2_1
-        // netstandard2.1 doesn't support DSASignatureFormat, so we need to convert P1363 to DER
-        var derSignature = ConvertP1363ToDer(signature);
-        return ecdsa.VerifyData(data, derSignature, hashAlgorithm);
-#else
-        return ecdsa.VerifyData(data, signature, hashAlgorithm, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-#endif
-    }
-
-#if NETSTANDARD2_1
-    private static byte[] ConvertDerToP1363(byte[] derSignature, int keySize)
-    {
-        // DER format: 0x30 [length] 0x02 [r-length] [r] 0x02 [s-length] [s]
-        var componentLength = keySize / 8;
-        var result = new byte[componentLength * 2];
-
-        var offset = 2; // Skip 0x30 and total length
-
-        // Read R
-        if (derSignature[offset] != 0x02) throw new InvalidOperationException("Invalid DER signature");
-        offset++;
-        var rLength = (int)derSignature[offset++];
-        var rStart = offset;
-        offset += rLength; // advance past the full DER R field (including any leading 0x00 padding)
-        var rCopyLength = rLength;
-        if (derSignature[rStart] == 0x00) { rStart++; rCopyLength--; }
-        var rPadding = componentLength - rCopyLength;
-        Array.Copy(derSignature, rStart, result, rPadding, rCopyLength);
-
-        // Read S
-        if (derSignature[offset] != 0x02) throw new InvalidOperationException("Invalid DER signature");
-        offset++;
-        var sLength = (int)derSignature[offset++];
-        var sStart = offset;
-        var sCopyLength = sLength;
-        if (derSignature[sStart] == 0x00) { sStart++; sCopyLength--; }
-        var sPadding = componentLength - sCopyLength;
-        Array.Copy(derSignature, sStart, result, componentLength + sPadding, sCopyLength);
-
-        return result;
-    }
-
-    private static byte[] ConvertP1363ToDer(byte[] p1363Signature)
-    {
-        var componentLength = p1363Signature.Length / 2;
-
-        // Find actual R length (skip leading zeros)
-        var rStart = 0;
-        while (rStart < componentLength && p1363Signature[rStart] == 0) rStart++;
-        var rLength = componentLength - rStart;
-        var rNeedsPadding = (p1363Signature[rStart] & 0x80) != 0;
-
-        // Find actual S length (skip leading zeros)
-        var sStart = componentLength;
-        while (sStart < p1363Signature.Length && p1363Signature[sStart] == 0) sStart++;
-        var sLength = p1363Signature.Length - sStart;
-        var sNeedsPadding = (p1363Signature[sStart] & 0x80) != 0;
-
-        var totalLength = 2 + rLength + (rNeedsPadding ? 1 : 0) + 2 + sLength + (sNeedsPadding ? 1 : 0);
-        var result = new byte[2 + totalLength];
-        var offset = 0;
-
-        result[offset++] = 0x30;
-        result[offset++] = (byte)totalLength;
-
-        result[offset++] = 0x02;
-        result[offset++] = (byte)(rLength + (rNeedsPadding ? 1 : 0));
-        if (rNeedsPadding) result[offset++] = 0x00;
-        Array.Copy(p1363Signature, rStart, result, offset, rLength);
-        offset += rLength;
-
-        result[offset++] = 0x02;
-        result[offset++] = (byte)(sLength + (sNeedsPadding ? 1 : 0));
-        if (sNeedsPadding) result[offset++] = 0x00;
-        Array.Copy(p1363Signature, sStart, result, offset, sLength);
-
-        return result;
-    }
-#endif
+    private static bool VerifyDataP1363(ECDsa ecdsa, byte[] data, byte[] signature, HashAlgorithmName hashAlgorithm) =>
+        ecdsa.VerifyData(data, signature, hashAlgorithm);
 }

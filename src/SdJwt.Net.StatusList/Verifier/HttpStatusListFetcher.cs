@@ -46,6 +46,8 @@ public class HttpStatusListFetcher : IDisposable
     /// <param name="options">Options for the fetch operation.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>The Status List Token as a string.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <exception cref="StatusListFetchException">The token could not be fetched, for example because of an HTTP timeout.</exception>
     public async Task<string> FetchStatusListAsync(
         string statusListUri,
         StatusListOptions? options = null,
@@ -91,6 +93,11 @@ public class HttpStatusListFetcher : IDisposable
 
             return statusListToken;
         }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // The HTTP stack can report a linked token or a network error, so always pass on the token of the caller
+            throw new OperationCanceledException("The status list fetch was cancelled.", ex, cancellationToken);
+        }
         catch (HttpRequestException ex)
         {
             _logger.LogError(ex, "HTTP error fetching Status List from URI: {Uri}", statusListUri);
@@ -115,6 +122,8 @@ public class HttpStatusListFetcher : IDisposable
     /// <param name="options">Options for the fetch operation.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>The binary Status List Token.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <exception cref="StatusListFetchException">The token could not be fetched, for example because of an HTTP timeout.</exception>
     public Task<byte[]> FetchStatusListCwtAsync(
         string statusListUri,
         StatusListOptions? options = null,
@@ -150,17 +159,19 @@ public class HttpStatusListFetcher : IDisposable
     private async Task<T> ExecuteWithRetryAsync<T>(
         Func<Task<T>> operation,
         RetryPolicy retryPolicy,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         Exception? lastException = null;
 
         for (int attempt = 0; attempt <= retryPolicy.MaxRetries; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             try
             {
                 return await operation();
             }
-            catch (HttpRequestException ex) when (IsRetriableError(ex))
+            catch (HttpRequestException ex) when (!cancellationToken.IsCancellationRequested && IsRetriableError(ex))
             {
                 lastException = ex;
 
@@ -174,7 +185,7 @@ public class HttpStatusListFetcher : IDisposable
 
                 await Task.Delay(delay, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 // Non-retriable error, don't retry
                 _logger.LogError(ex, "Non-retriable error on attempt {Attempt}: {Error}", attempt + 1, ex.Message);

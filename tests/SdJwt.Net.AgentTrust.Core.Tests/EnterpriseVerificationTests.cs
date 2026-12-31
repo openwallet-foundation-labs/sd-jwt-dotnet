@@ -1,7 +1,9 @@
 using FluentAssertions;
 using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using System.Text.Json;
 using Xunit;
 
 namespace SdJwt.Net.AgentTrust.Core.Tests;
@@ -47,6 +49,38 @@ public class EnterpriseVerificationTests
 
         result.IsValid.Should().BeTrue(result.Error);
         result.SecurityMode.Should().Be(AgentTrustSecurityMode.Demo);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_WithLegacyVcSdJwtType_ShouldFail()
+    {
+        var (_, verifier) = CreatePair();
+        var now = DateTimeOffset.UtcNow;
+        var header = new JwtHeader(new SigningCredentials(DefaultKey, SecurityAlgorithms.HmacSha256))
+        {
+            ["typ"] = "vc+sd-jwt"
+        };
+        var payload = new JwtPayload
+        {
+            ["iss"] = "agent://alpha",
+            ["aud"] = "tool://weather",
+            ["jti"] = "legacy-type-1",
+            ["iat"] = now.ToUnixTimeSeconds(),
+            ["exp"] = now.AddMinutes(1).ToUnixTimeSeconds(),
+            ["cap"] = JsonSerializer.SerializeToElement(new CapabilityClaim { Tool = "Weather", Action = "Read" }),
+            ["ctx"] = JsonSerializer.SerializeToElement(new CapabilityContext { CorrelationId = "corr-legacy" })
+        };
+        var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(header, payload)) + "~";
+
+        var result = await verifier.VerifyAsync(token, new AgentTrustVerificationContext
+        {
+            ExpectedAudience = "tool://weather",
+            TrustedIssuers = new Dictionary<string, SecurityKey> { ["agent://alpha"] = DefaultKey },
+            AllowedAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+        });
+
+        result.IsValid.Should().BeFalse();
+        result.ErrorCode.Should().Be("invalid_token_type");
     }
 
     [Fact]

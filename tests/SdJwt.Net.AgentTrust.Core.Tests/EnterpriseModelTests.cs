@@ -222,7 +222,6 @@ public class EnterpriseModelTests
     {
         AgentTrustTokenTypes.CapabilitySdJwt.Should().Be("agent-cap+sd-jwt");
         AgentTrustTokenTypes.CapabilityContentType.Should().Be("application/agent-capability+json");
-        AgentTrustTokenTypes.LegacySdJwtVc.Should().Be("vc+sd-jwt");
     }
 
     [Fact]
@@ -288,14 +287,13 @@ public class EnterpriseModelTests
         };
 
         ctx.MaxTokenLifetime.Should().Be(TimeSpan.FromMinutes(5));
-        ctx.MaxIssuedAtAge.Should().Be(TimeSpan.FromMinutes(5));
         ctx.ClockSkewTolerance.Should().Be(TimeSpan.FromSeconds(30));
         ctx.EnforceReplayPrevention.Should().BeTrue();
         ctx.SecurityMode.Should().Be(AgentTrustSecurityMode.Pilot);
         ctx.AllowedAlgorithms.Should().NotBeNull();
         ctx.AcceptedTokenTypes.Should().NotBeNull();
         ctx.AcceptedTokenTypes.Should().Contain(AgentTrustTokenTypes.CapabilitySdJwt);
-        ctx.AcceptedTokenTypes.Should().Contain(AgentTrustTokenTypes.LegacySdJwtVc);
+        ctx.AcceptedTokenTypes.Should().NotContain("vc+sd-jwt");
     }
 
     [Fact]

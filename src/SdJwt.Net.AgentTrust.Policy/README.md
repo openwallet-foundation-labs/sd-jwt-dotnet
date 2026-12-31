@@ -13,8 +13,8 @@ dotnet add package SdJwt.Net.AgentTrust.Policy
 -   `IPolicyEngine` abstraction for policy evaluation.
 -   `DefaultPolicyEngine` for wildcard rule matching and deterministic allow/deny decisions.
 -   `PolicyBuilder` for fluent rule configuration.
--   Delegation model support via `DelegationChain` and `DelegationTokenOptions`.
--   Constraint model (`PolicyConstraints`) for max token lifetime, required disclosures, and capability limits.
+-   Delegation model support via `DelegationChain`.
+-   Constraint model (`PolicyConstraints`) for max token lifetime and capability limits.
 
 ## Quick Start
 
@@ -27,7 +27,6 @@ var rules = new PolicyBuilder()
     .Allow("agent://ops-*", "payments", "Read", c =>
     {
         c.MaxLifetime(TimeSpan.FromSeconds(45));
-        c.RequireDisclosure("ctx.correlationId");
         c.Limits(new CapabilityLimits { MaxResults = 100 });
     })
     .Build();
@@ -60,7 +59,7 @@ if (!decision.IsPermitted)
 
 -   `DefaultPolicyEngine` validates delegation depth (`Depth <= MaxDepth`).
 -   Optional `AllowedActions` in a delegation chain are enforced before rule matching.
--   Use short lifetimes and explicit disclosures for delegated actions.
+-   Use short lifetimes for delegated actions.
 
 ## Related Packages
 

@@ -1,8 +1,12 @@
 namespace SdJwt.Net.AgentTrust.Core;
 
 /// <summary>
-/// Controls security strictness for Agent Trust verification.
+/// Labels the intended deployment profile for Agent Trust verification.
 /// </summary>
+/// <remarks>
+/// The verifier copies this value to the result and does not enforce the controls described on
+/// each member. Set the individual <see cref="AgentTrustVerificationContext"/> options to enforce them.
+/// </remarks>
 public enum AgentTrustSecurityMode
 {
     /// <summary>

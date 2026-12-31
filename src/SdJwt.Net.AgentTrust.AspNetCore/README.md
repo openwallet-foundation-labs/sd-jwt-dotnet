@@ -65,7 +65,7 @@ public sealed class CustomersController : ControllerBase
 ## Defaults
 
 -   Header name: `Authorization`
--   Header prefix: `SdJwt`
+-   Header prefix: `Bearer`
 -   Excluded paths: `/health`, `/ready`, `/.well-known/*`
 -   Replay prevention and receipt writing are enabled by default.
 

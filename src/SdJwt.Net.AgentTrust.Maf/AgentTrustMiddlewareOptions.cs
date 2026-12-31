@@ -38,11 +38,6 @@ public record AgentTrustMiddlewareOptions
     public string TokenHeaderPrefix { get; init; } = "Bearer";
 
     /// <summary>
-    /// Whether to emit receipts.
-    /// </summary>
-    public bool EmitReceipts { get; init; } = true;
-
-    /// <summary>
     /// Whether middleware should fail closed on token mint errors.
     /// </summary>
     public bool FailOnMintError { get; init; } = true;

@@ -35,11 +35,6 @@ public sealed record AgentTrustVerificationContext
     public TimeSpan MaxTokenLifetime { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Maximum age of the iat claim. Tokens issued too far in the past are rejected.
-    /// </summary>
-    public TimeSpan MaxIssuedAtAge { get; init; } = TimeSpan.FromMinutes(5);
-
-    /// <summary>
     /// Clock skew tolerance for time-based validation.
     /// </summary>
     public TimeSpan ClockSkewTolerance { get; init; } = TimeSpan.FromSeconds(30);
@@ -68,7 +63,7 @@ public sealed record AgentTrustVerificationContext
 
     /// <summary>
     /// Whether proof-of-possession (DPoP, mTLS, or SD-JWT+KB) is required.
-    /// Defaults to true in Enterprise and Regulated modes.
+    /// Defaults to false. <see cref="SecurityMode"/> does not change this value.
     /// </summary>
     public bool RequireProofOfPossession
     {
@@ -79,15 +74,6 @@ public sealed record AgentTrustVerificationContext
     /// Whether request binding (method, URI, body hash) must be validated.
     /// </summary>
     public bool RequireRequestBinding
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// Whether policy binding validation is required.
-    /// When true, the token's policy claims are validated against the authority.
-    /// </summary>
-    public bool RequirePolicyBinding
     {
         get; init;
     }
@@ -151,14 +137,12 @@ public sealed record AgentTrustVerificationContext
 
     /// <summary>
     /// Accepted token types. Defaults to the Agent Trust capability type.
-    /// Includes legacy type for backward compatibility.
     /// </summary>
     public IReadOnlyCollection<string> AcceptedTokenTypes
     {
         get; init;
     } = new HashSet<string>(StringComparer.Ordinal)
     {
-        AgentTrustTokenTypes.CapabilitySdJwt,
-        AgentTrustTokenTypes.LegacySdJwtVc
+        AgentTrustTokenTypes.CapabilitySdJwt
     };
 }

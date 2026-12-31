@@ -76,7 +76,7 @@ Each concept page in this documentation focuses on one part of that lifecycle. I
 - [Agent Trust Profile](concepts/agent-trust-profile.md)
 - [Agent Trust Kits](concepts/agent-trust-kits.md)
 - [Agent Trust Integration Guide](guides/agent-trust-integration.md)
-- [MCP Trust Demo](examples/mcp-trust-demo.md)
+- [MCP Trust Demo](examples/agent-trust/mcp-tool-governance-demo.md)
 
 ---
 

@@ -6,7 +6,7 @@ Build a bounded agent-to-tool trust flow using capability SD-JWTs.
 
 **Time:** 25 minutes  
 **Level:** Intermediate  
-**Sample:** `samples/SdJwt.Net.Samples/02-Intermediate/07-AgentTrustKits.cs`
+**Sample:** `samples/SdJwt.Net.Samples/02-Intermediate/06-AgentTrustKits.cs`
 
 ## What you will learn
 
@@ -125,45 +125,23 @@ Set request header:
 Authorization: Bearer <tokenResult.Token>
 ```
 
-## Expected output
-
-```
-Capability token minted for agent: data-reader
-Scopes: ["storage:read", "storage:list"]
-Expiry: 300 seconds
-Policy evaluation: ALLOW
-```
-
 ## Demo vs production
 
 Use asymmetric keys (ECDSA P-256) for capability tokens in production. Symmetric keys are acceptable for development but do not provide non-repudiation.
 
-Agent Trust supports three security modes via `AgentTrustSecurityMode`:
-
-```mermaid
-flowchart LR
-    Demo["Demo\nHS256 allowed\nagent-cap+sd-jwt+demo"] --> Pilot["Pilot\nHAIP asymmetric\nagent-cap+sd-jwt"]
-    Pilot --> Production["Production\nHAIP + PoP\nagent-cap+sd-jwt"]
-    style Demo fill:#f9a825,color:#000
-    style Pilot fill:#1976d2,color:#fff
-    style Production fill:#2e7d32,color:#fff
-```
+Set `AllowedAlgorithms` and the other checks explicitly. `AgentTrustSecurityMode` is only a label and does not turn on any check.
 
 ## Common mistakes
 
 - Using overly broad scopes (grant minimum required permissions per action)
 - Setting long expiry times on capability tokens (short-lived tokens limit blast radius)
 
-````
-
-If verification and policy checks pass, the request continues to your endpoint.
-
-Run the runnable sample:
+## Run the sample
 
 ```bash
 cd samples/SdJwt.Net.Samples
 dotnet run -- 2.7
-````
+```
 
 ## Troubleshooting
 
@@ -176,15 +154,15 @@ dotnet run -- 2.7
 
 - [Agent Trust Integration Guide](../../guides/agent-trust-integration.md) - OPA, MCP, A2A, and OTel integration
 - [Agent Trust Kits](../../concepts/agent-trust-kits.md)
-- [Agent Trust End-to-End Example](../../examples/agent-trust-end-to-end.md)
+- [Agent Trust End-to-End Example](../../examples/agent-trust/agent-trust-end-to-end.md)
 
 ### Extended packages
 
 After completing this tutorial, explore the extended Agent Trust ecosystem:
 
-| Package                              | What it adds                                                                                                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `SdJwt.Net.AgentTrust.OpenTelemetry` | Spec Section 24.1 metrics (`agent_trust.capability.minted`, etc.) and `TelemetryReceiptWriter` for metric-based auditing |
-| `SdJwt.Net.AgentTrust.Policy.Opa`    | Externalize policy to Open Policy Agent via HTTP; fail-closed by default                                                 |
-| `SdJwt.Net.AgentTrust.Mcp`           | `McpClientTrustInterceptor` attaches tokens to MCP tool calls; `McpServerTrustGuard` verifies them                       |
-| `SdJwt.Net.AgentTrust.A2A`           | `DelegationChainValidator` + `AttenuationValidator` enforce bounded delegation with attenuation rules                    |
+| Package                              | What it adds                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `SdJwt.Net.AgentTrust.OpenTelemetry` | Metric definitions and a `TelemetryReceiptWriter` that records policy decisions                              |
+| `SdJwt.Net.AgentTrust.Policy.Opa`    | Externalize policy to Open Policy Agent via HTTP; fail-closed by default                                     |
+| `SdJwt.Net.AgentTrust.Mcp`           | `McpClientTrustInterceptor` mints tokens for MCP tool calls; `McpServerTrustGuard` verifies them             |
+| `SdJwt.Net.AgentTrust.A2A`           | `A2ADelegationIssuer` mints depth-limited delegated tokens; `AttenuationValidator` compares parent and child |

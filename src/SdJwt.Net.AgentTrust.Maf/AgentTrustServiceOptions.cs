@@ -9,11 +9,6 @@ namespace SdJwt.Net.AgentTrust.Maf;
 public record AgentTrustServiceOptions
 {
     /// <summary>
-    /// Key custody provider type.
-    /// </summary>
-    public Type KeyCustodyProviderType { get; init; } = typeof(InMemoryKeyCustodyProvider);
-
-    /// <summary>
     /// Nonce store type.
     /// </summary>
     public Type NonceStoreType { get; init; } = typeof(MemoryNonceStore);

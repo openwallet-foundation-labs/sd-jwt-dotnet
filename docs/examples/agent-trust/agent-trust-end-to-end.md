@@ -56,7 +56,6 @@ var policyEngine = new DefaultPolicyEngine(
         {
             c.MaxLifetime(TimeSpan.FromSeconds(45));
             c.Limits(new CapabilityLimits { MaxResults = 100 });
-            c.RequireDisclosure("ctx.correlationId");
         })
         .Build());
 ```
@@ -173,5 +172,5 @@ public sealed class LedgerController : ControllerBase
 2. Keep capability token TTL short.
 3. Scope audiences per tool endpoint, not per environment.
 4. Persist receipts in centralized observability stack.
-5. Use `AgentTrustSecurityMode.Production` to enforce asymmetric keys and proof-of-possession.
-6. Use `AttenuationValidator` when delegating between agents to prevent privilege escalation.
+5. Use asymmetric keys, such as ES256. The default algorithm list rejects HS256, so this example needs `AllowedAlgorithms` set to run as written.
+6. Call `AttenuationValidator` before you mint a delegated token.

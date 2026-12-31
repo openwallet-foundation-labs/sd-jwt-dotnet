@@ -305,7 +305,6 @@ A marketplace connects agent runtimes with third-party MCP tool servers. Neither
 
 - Agents mint tokens identifying themselves to tool servers.
 - Tool servers verify tokens and enforce their own policy rules.
-- `AgentCard` discovery enables dynamic trust establishment between agents.
 
 ---
 

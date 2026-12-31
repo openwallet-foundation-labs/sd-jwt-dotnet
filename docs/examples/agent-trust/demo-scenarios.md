@@ -62,10 +62,10 @@ Each scenario validates a specific Agent Trust capability. Scenarios 1-8 are cov
 
 ### Containment
 
-| #   | Scenario                  | Agent        | Tool / Action           | Expected result      | Demonstrates             |
-| --- | ------------------------- | ------------ | ----------------------- | -------------------- | ------------------------ |
-| 7   | Replay attack prevention  | Data Analyst | sql_query (reuse token) | HTTP 403             | JTI-based replay store   |
-| 8   | Agent-to-agent delegation | Orchestrator | sql_query / Read        | HTTP 200 (delegated) | Bounded delegation chain |
+| #   | Scenario                  | Agent        | Tool / Action           | Expected result      | Demonstrates                  |
+| --- | ------------------------- | ------------ | ----------------------- | -------------------- | ----------------------------- |
+| 7   | Replay attack prevention  | Data Analyst | sql_query (reuse token) | HTTP 403             | JTI-based replay store        |
+| 8   | Agent-to-agent delegation | Orchestrator | sql_query / Read        | HTTP 200 (delegated) | Depth-limited delegated token |
 
 ### Additional validation scenarios
 

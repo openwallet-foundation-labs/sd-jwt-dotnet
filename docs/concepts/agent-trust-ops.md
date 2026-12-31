@@ -15,71 +15,58 @@ This page covers the operational aspects of Agent Trust: how tokens are minted a
 
 ## Core classes
 
-| Class                           | Purpose                                                                          |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| `CapabilityTokenIssuer`         | Mints SD-JWT capability tokens with scoped claims                                |
-| `CapabilityTokenVerifier`       | Verifies tokens: signature, expiry, audience, replay, capability claims          |
-| `CapabilityClaim`               | The `cap` claim: tool, toolId, action, resource, limits, delegationDepth         |
-| `CapabilityContext`             | The `ctx` claim: correlationId, workflowId, stepId, tenantId, dataClassification |
-| `CapabilityLimits`              | Machine-enforceable limits: maxResults, maxInvocations, maxPayloadBytes          |
-| `CapabilityTokenOptions`        | Configuration for minting: issuer, audience, capability, context, lifetime       |
-| `CapabilityVerificationOptions` | Configuration for verification: audience, trusted issuers, replay, algorithms    |
-| `CapabilityVerificationResult`  | Typed verification result with capability, context, error details                |
-| `AgentTrustVerificationContext` | Enterprise verification context: security mode, allowed algorithms, tenant       |
-| `AgentTrustSecurityMode`        | Security mode enum: Demo, Pilot, Production                                      |
-| `MemoryNonceStore`              | In-process nonce/replay store backed by `IMemoryCache`                           |
-| `InMemoryKeyCustodyProvider`    | Development key custody; replace with KMS/HSM in production                      |
-| `LoggingReceiptWriter`          | Receipt writer that emits structured logs via `ILogger`                          |
-| `WorkloadIdentity`              | Binds capability tokens to a workload identity (subjectId, provider, issuer)     |
-| `SenderConstraint`              | Proof-of-possession via DPoP or mTLS `cnf` claims                                |
-| `RequestBinding`                | Binds a capability token to a specific HTTP request (method, URI, body hash)     |
-| `DelegationEvidence`            | Evidence of delegation: parentTokenId, rootIssuer, depth, maxDepth               |
-| `ApprovalEvidence`              | Human-in-the-loop approval: approver, timestamp, mechanism, scope                |
-| `ToolRegistryEntry`             | Tool metadata: toolId, manifestHash, audience, actions, version                  |
-| `CapabilityTemplate`            | Pre-approved capability patterns: templateId, constraints, maxUses               |
-| `CapabilityReceipt`             | Structured audit receipt: receiptId, tokenId, event, decision, timestamp         |
-| `ReceiptPartitionKey`           | Partition key for receipts: tenantId, date, issuer                               |
-| `PolicyObligation`              | Post-decision obligation: type, parameters, enforcement                          |
-| `DecisionEffect`                | Policy decision effect enum: Permit, Deny, Indeterminate                         |
-| `TokenProfileConstants`         | Token type identifiers: `agent-cap+sd-jwt`, `agent-cap+sd-jwt+demo`              |
-| `AgentTrustClaimNames`          | Claim name constants: `cap`, `ctx`, `cnf`, `req_bind`, etc.                      |
-| `AgentTrustActivitySource`      | OpenTelemetry `ActivitySource` for distributed tracing                           |
+| Class                           | Purpose                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| `CapabilityTokenIssuer`         | Mints SD-JWT capability tokens with scoped claims                                     |
+| `CapabilityTokenVerifier`       | Verifies tokens: signature, expiry, audience, replay, capability claims               |
+| `CapabilityClaim`               | The `cap` claim: tool, toolId, action, resource, limits, dataClassification           |
+| `CapabilityContext`             | The `ctx` claim: correlationId, workflowId, stepId, tenantId                          |
+| `CapabilityLimits`              | Machine-enforceable limits: maxResults, maxInvocations, maxPayloadBytes               |
+| `CapabilityTokenOptions`        | Configuration for minting: issuer, audience, capability, context, lifetime            |
+| `CapabilityVerificationOptions` | Configuration for verification: audience, trusted issuers, replay, algorithms         |
+| `CapabilityVerificationResult`  | Typed verification result with capability, context, error details                     |
+| `AgentTrustVerificationContext` | Verification settings: algorithms, tenant, tool, proof of possession, request binding |
+| `AgentTrustSecurityMode`        | Profile label: Demo, Pilot, Enterprise, Regulated. Does not change any check          |
+| `MemoryNonceStore`              | In-process replay store for development and testing                                   |
+| `InMemoryKeyCustodyProvider`    | Development key custody; replace with KMS/HSM in production                           |
+| `LoggingReceiptWriter`          | Receipt writer that emits structured logs via `ILogger`                               |
+| `SenderConstraint`              | Proof-of-possession via DPoP or mTLS `cnf` claims                                     |
+| `RequestBinding`                | Binds a capability token to a specific HTTP request (method, URI, body hash)          |
+| `AgentTrustActivitySource`      | OpenTelemetry `ActivitySource` for distributed tracing                                |
 
 ## Policy engine
 
-| Class                      | Purpose                                                                   |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `DefaultPolicyEngine`      | Deterministic first-match rule engine                                     |
-| `PolicyBuilder`            | Fluent API for constructing allow/deny rules                              |
-| `PolicyRule`               | A single allow/deny rule with agent/tool/action patterns                  |
-| `PolicyConstraintsBuilder` | Builder for per-rule constraints (lifetime, limits, disclosure)           |
-| `PolicyRequest`            | Policy evaluation input with userId, tenantId, toolId, dataClassification |
-| `PolicyDecision`           | Policy evaluation result with `DecisionEffect`, obligations, policy hash  |
-| `PolicyObligation`         | Post-decision obligation: type, parameters, enforcement point             |
-| `DecisionEffect`           | Decision enum: Permit, Deny, Indeterminate                                |
-| `DelegationChain`          | Tracks delegation depth and allowed actions across agent hops             |
+| Class                      | Purpose                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `DefaultPolicyEngine`      | Deterministic first-match rule engine                                          |
+| `PolicyBuilder`            | Fluent API for constructing allow/deny rules                                   |
+| `PolicyRule`               | A single allow/deny rule with agent/tool/action patterns                       |
+| `PolicyConstraintsBuilder` | Builder for per-rule constraints (lifetime, limits, disclosure)                |
+| `PolicyRequest`            | Policy evaluation input with userId, tenantId, toolId, dataClassification      |
+| `PolicyDecision`           | Policy evaluation result with `DecisionEffect`, denial reason, and constraints |
+| `PolicyObligation`         | Data model for obligations. No package enforces them                           |
+| `DecisionEffect`           | Decision enum: Permit, Deny, RequireApproval, StepUpRequired                   |
+| `DelegationChain`          | Tracks delegation depth and allowed actions across agent hops                  |
 
-Policy rules are deterministic and can be unit tested. The engine evaluates rules in order and returns the first match. If no rule matches, the default action applies (configurable as allow or deny; deny is recommended for production).
+Policy rules are deterministic and can be unit tested. The engine evaluates rules by descending priority and returns the first match. If no rule matches, the request is denied.
 
 ## Replay prevention
 
-The `INonceStore` interface tracks used `jti` values. On first use, the store records the `jti`. On subsequent use within the token lifetime plus clock skew, the store rejects the token.
+The `INonceStore` interface tracks used `jti` values. On first use, the store records the `jti`. On subsequent use, the store rejects the token.
 
-| Implementation     | Scope          | Use case                              |
-| ------------------ | -------------- | ------------------------------------- |
-| `MemoryNonceStore` | Single process | Development and testing               |
-| Redis-backed store | Distributed    | Multi-instance production deployments |
-| SQL-backed store   | Distributed    | Environments without Redis            |
+| Implementation     | Scope          | Use case                                                     |
+| ------------------ | -------------- | ------------------------------------------------------------ |
+| `MemoryNonceStore` | Single process | Development and testing                                      |
+| Your `INonceStore` | Distributed    | Multi-instance deployments. No distributed store is included |
 
 > The in-memory store is single-process only. Multi-instance deployments must use a distributed nonce store to prevent replay across instances.
 
 ## Audit receipts
 
-Every allow/deny decision produces a structured receipt containing:
+The MCP guard writes a receipt for every decision. The ASP.NET Core middleware writes one for policy denials and completed calls, but not for tokens that fail verification. A receipt contains:
 
 - Token `jti`, tool, action, timestamp, decision (allow/deny)
 - Correlation ID for end-to-end workflow tracing
-- Optional request/response metadata hashes (no PII)
 - Evaluation duration for performance monitoring
 
 Receipts should be stored in an append-only system: event streaming (Kafka, Event Hub) or a structured database (Cosmos DB, PostgreSQL). Ephemeral logs alone are insufficient for audit and compliance.
@@ -92,21 +79,23 @@ Receipts should be stored in an append-only system: event streaming (Kafka, Even
 | `AgentTrustInstrumentationExtensions` | `AddAgentTrustInstrumentation` extension for `MeterProviderBuilder` |
 | `TelemetryReceiptWriter`              | Emits audit receipts as OpenTelemetry counter increments            |
 
-### Metrics (per spec Section 24.1)
+### Metrics
 
-| Metric name                                 | Type      | Description                         |
-| ------------------------------------------- | --------- | ----------------------------------- |
-| `agent_trust.capability.minted`             | Counter   | Capability tokens minted            |
-| `agent_trust.capability.verified`           | Counter   | Capability tokens verified          |
-| `agent_trust.capability.rejected`           | Counter   | Capability tokens rejected          |
-| `agent_trust.policy.evaluated`              | Counter   | Policy evaluations                  |
-| `agent_trust.replay.detected`               | Counter   | Replay attempts detected            |
-| `agent_trust.pop.failed`                    | Counter   | Proof-of-possession failures        |
-| `agent_trust.request_binding.failed`        | Counter   | Request binding validation failures |
-| `agent_trust.receipt.written`               | Counter   | Audit receipts written              |
-| `agent_trust.mint.duration_ms`              | Histogram | Mint operation duration in ms       |
-| `agent_trust.verify.duration_ms`            | Histogram | Verify operation duration in ms     |
-| `agent_trust.policy.evaluation_duration_ms` | Histogram | Policy evaluation duration in ms    |
+| Metric name                          | Type      | Description                         |
+| ------------------------------------ | --------- | ----------------------------------- |
+| `agent_trust.capability.minted`      | Counter   | Capability tokens minted            |
+| `agent_trust.capability.verified`    | Counter   | Capability tokens verified          |
+| `agent_trust.capability.rejected`    | Counter   | Capability tokens rejected          |
+| `agent_trust.policy.evaluated`       | Counter   | Policy evaluations                  |
+| `agent_trust.policy.denials`         | Counter   | Policy denials                      |
+| `agent_trust.replay.detected`        | Counter   | Replay attempts detected            |
+| `agent_trust.pop.failed`             | Counter   | Proof-of-possession failures        |
+| `agent_trust.request_binding.failed` | Counter   | Request binding validation failures |
+| `agent_trust.receipt.written`        | Counter   | Audit receipts written              |
+| `agent_trust.mint.duration`          | Histogram | Mint operation duration in ms       |
+| `agent_trust.verify.duration`        | Histogram | Verify operation duration in ms     |
+
+`TelemetryReceiptWriter` records `agent_trust.policy.evaluated` and `agent_trust.policy.denials`. The other instruments are defined, but no package records them. Call the `AgentTrustMetrics.Record*` methods from your own code if you need them.
 
 ### Distributed tracing activities
 
@@ -114,15 +103,13 @@ Receipts should be stored in an append-only system: event streaming (Kafka, Even
 
 `StartMintActivity`, `StartVerifyActivity`, `StartPolicyEvaluateActivity`, `StartRegistryResolveActivity`, `StartReplayConsumeActivity`, `StartReceiptWriteActivity`, `StartDelegationValidateActivity`, `StartPopValidateActivity`, `StartRequestBindingValidateActivity`
 
-Metrics include token mint count, verification count, policy evaluation count, and evaluation duration histograms. All metrics are tagged with tool name and decision (allow/deny) for dashboard filtering.
-
 ## OPA external policy
 
 | Class                  | Purpose                                                             |
 | ---------------------- | ------------------------------------------------------------------- |
 | `OpaOptions`           | Configuration: base URL, policy path, timeout, fail-closed behavior |
 | `OpaHttpPolicyEngine`  | `IPolicyEngine` implementation that evaluates policy via OPA HTTP   |
-| `OpaServiceExtensions` | `AddOpaPolicy` DI registration extension                            |
+| `OpaServiceExtensions` | `AddAgentTrustOpaPolicy` DI registration extension                  |
 
 Use OPA when policy rules are managed by a central team, need to be updated without redeploying the application, or are shared across services written in different languages.
 
@@ -143,7 +130,7 @@ Configure separate signing keys per agent identity. Do not share keys across age
 
 2. **Audience binding** - The `aud` claim binds the token to a specific tool or agent endpoint. A token minted for `tool://payments` is rejected by `tool://billing`. This prevents confused-deputy attacks.
 
-3. **Expiry enforcement** - Tokens have lifetimes measured in seconds to minutes (default: 60 seconds). Clock skew tolerance is configurable (default: 30 seconds). There is no reuse window after expiry.
+3. **Expiry enforcement** - Tokens have lifetimes measured in seconds to minutes (default: 60 seconds). Clock skew tolerance is configurable (default: 30 seconds). A token is accepted until its expiry plus the clock skew tolerance.
 
 4. **Replay prevention** - The `jti` claim is a unique identifier. The `INonceStore` records it on first use. Any subsequent use of the same `jti` is rejected, even if the token has not yet expired.
 

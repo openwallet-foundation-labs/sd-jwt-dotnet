@@ -49,7 +49,6 @@ var rules = new PolicyBuilder()
     {
         c.MaxLifetime(TimeSpan.FromSeconds(60));
         c.Limits(new CapabilityLimits { MaxResults = 200 });
-        c.RequireDisclosure("ctx.correlationId");
     })
     .Build();
 
@@ -170,21 +169,23 @@ builder.Services.AddOpenTelemetry()
 builder.Services.AddSingleton<IReceiptWriter, TelemetryReceiptWriter>();
 ```
 
-Exposed metrics (per spec Section 24.1):
+Defined metrics:
 
-| Metric                                      | Type      | Description                  |
-| ------------------------------------------- | --------- | ---------------------------- |
-| `agent_trust.capability.minted`             | Counter   | Tokens successfully minted   |
-| `agent_trust.capability.verified`           | Counter   | Tokens successfully verified |
-| `agent_trust.capability.rejected`           | Counter   | Token verification failures  |
-| `agent_trust.policy.evaluated`              | Counter   | Policy evaluations           |
-| `agent_trust.replay.detected`               | Counter   | Replay attempts detected     |
-| `agent_trust.pop.failed`                    | Counter   | Proof-of-possession failures |
-| `agent_trust.request_binding.failed`        | Counter   | Request binding mismatches   |
-| `agent_trust.receipt.written`               | Counter   | Audit receipts written       |
-| `agent_trust.mint.duration_ms`              | Histogram | Token minting latency        |
-| `agent_trust.verify.duration_ms`            | Histogram | Token verification latency   |
-| `agent_trust.policy.evaluation_duration_ms` | Histogram | Policy evaluation latency    |
+| Metric                               | Type      | Description                  |
+| ------------------------------------ | --------- | ---------------------------- |
+| `agent_trust.capability.minted`      | Counter   | Tokens successfully minted   |
+| `agent_trust.capability.verified`    | Counter   | Tokens successfully verified |
+| `agent_trust.capability.rejected`    | Counter   | Token verification failures  |
+| `agent_trust.policy.evaluated`       | Counter   | Policy evaluations           |
+| `agent_trust.policy.denials`         | Counter   | Policy denials               |
+| `agent_trust.replay.detected`        | Counter   | Replay attempts detected     |
+| `agent_trust.pop.failed`             | Counter   | Proof-of-possession failures |
+| `agent_trust.request_binding.failed` | Counter   | Request binding mismatches   |
+| `agent_trust.receipt.written`        | Counter   | Audit receipts written       |
+| `agent_trust.mint.duration`          | Histogram | Token minting latency        |
+| `agent_trust.verify.duration`        | Histogram | Token verification latency   |
+
+`TelemetryReceiptWriter` records `agent_trust.policy.evaluated` and `agent_trust.policy.denials`. The other instruments are defined, but no package records them. Call the `AgentTrustMetrics.Record*` methods from your own code if you need them.
 
 Distributed tracing activities are available via `AgentTrustActivitySource`.
 
@@ -197,7 +198,7 @@ To externalize policy evaluation to Open Policy Agent:
 ```csharp
 using SdJwt.Net.AgentTrust.Policy.Opa;
 
-builder.Services.AddOpaPolicy(options =>
+builder.Services.AddAgentTrustOpaPolicy(options =>
 {
     options.BaseUrl = "http://localhost:8181";
     options.PolicyPath = "/v1/data/agenttrust/allow";
@@ -243,66 +244,32 @@ builder.Services.AddMcpServerTrust(options =>
 
 ## 8. Agent-to-agent delegation
 
-Enable bounded delegation chains between agents:
+Register the delegation services and set the maximum depth:
 
 ```csharp
 using SdJwt.Net.AgentTrust.A2A;
 
-builder.Services.AddAgentTrustA2A(options =>
-{
-    options.Issuer = "https://orchestrator.example.com";
-    options.Audience = "https://specialist.example.com";
-    options.Capability = "process_claims";
-    options.MaxDelegationDepth = 3;
-    options.Lifetime = TimeSpan.FromMinutes(5);
-});
+builder.Services.AddAgentTrustA2A(maxDelegationDepth: 3);
 ```
 
-The `DelegationChainValidator` checks that each token in a chain is properly ordered, within max depth, and signed by a trusted issuer. The `A2ADelegationIssuer` mints new delegation tokens with policy enforcement and depth control.
-
-The `AttenuationValidator` enforces that each delegation hop narrows or preserves authority:
-
-```mermaid
-sequenceDiagram
-    participant O as Orchestrator
-    participant V as AttenuationValidator
-    participant S as Specialist Agent
-
-    O->>O: Mint root token (tool=claims, action=read+write)
-    O->>V: Validate attenuation for delegation
-    V->>V: Check: child scope <= parent scope
-    V-->>O: Valid (action narrowed to read-only)
-    O->>S: Delegated token (tool=claims, action=read, depth=1)
-    S->>S: Cannot escalate to write
-```
+`A2ADelegationIssuer` mints delegated tokens after a policy check and a depth check. It does not compare the child with its parent, so call `AttenuationValidator.Validate(parent, child)` first. Chains of two or more tokens cannot be verified yet. See [Agent-to-Agent Delegation](../concepts/agent-trust-a2a.md).
 
 ---
 
 ## 9. Security modes
 
-Configure the security mode based on your deployment stage:
+`AgentTrustSecurityMode` has four values: `Demo`, `Pilot`, `Enterprise`, and `Regulated`. The value is a label. The verifier copies it to the result and does not change any check because of it.
 
-```csharp
-using SdJwt.Net.AgentTrust.Core;
+Set each control on `AgentTrustVerificationContext`:
 
-// Demo mode: symmetric keys allowed, relaxed validation
-var demoOptions = new CapabilityTokenOptions
-{
-    SecurityMode = AgentTrustSecurityMode.Demo
-};
+| Option                     | Default                      | Effect                                               |
+| -------------------------- | ---------------------------- | ---------------------------------------------------- |
+| `AllowedAlgorithms`        | ES256/384/512, PS256/384/512 | Rejects other signing algorithms, including HS256    |
+| `EnforceReplayPrevention`  | `true`                       | Rejects a `jti` that was already used                |
+| `RequireProofOfPossession` | `false`                      | Requires a matching DPoP, mTLS, or key binding proof |
+| `RequireRequestBinding`    | `false`                      | Requires `req_bind` to match the actual request      |
 
-// Production mode: asymmetric keys required, PoP enforced
-var prodOptions = new CapabilityTokenOptions
-{
-    SecurityMode = AgentTrustSecurityMode.Production
-};
-```
-
-| Mode         | Algorithm | PoP required | Token type              |
-| ------------ | --------- | ------------ | ----------------------- |
-| `Demo`       | HS256 OK  | No           | `agent-cap+sd-jwt+demo` |
-| `Pilot`      | HAIP only | Optional     | `agent-cap+sd-jwt`      |
-| `Production` | HAIP only | Yes          | `agent-cap+sd-jwt`      |
+The ASP.NET Core middleware and the MCP guard do not expose the last two options. Call `CapabilityTokenVerifier` directly if you need them.
 
 ---
 
@@ -310,4 +277,4 @@ var prodOptions = new CapabilityTokenOptions
 
 - [Agent Trust Kits](../concepts/agent-trust-kits.md)
 - [Agent Trust Tutorial](../tutorials/intermediate/07-agent-trust-kits.md)
-- [Agent Trust Examples](../examples/agent-trust-end-to-end.md)
+- [Agent Trust Examples](../examples/agent-trust/agent-trust-end-to-end.md)

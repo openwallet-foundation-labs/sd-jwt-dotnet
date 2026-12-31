@@ -1,6 +1,6 @@
 # SdJwt.Net.AgentTrust.Maf
 
-Middleware and adapters for propagating Agent Trust capability tokens in Model Context Protocol (MCP) and MAF-style tool execution pipelines.
+Framework-neutral middleware for adding Agent Trust capability tokens to agent tool calls. This package does not reference the Microsoft Agent Framework or MCP SDKs.
 
 ## Install
 

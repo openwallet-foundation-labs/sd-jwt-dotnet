@@ -14,7 +14,6 @@ The MCP trust interceptor adds capability-token authorization to Model Context P
 
 - How the client interceptor attaches tokens to outgoing MCP calls
 - How the server guard verifies tokens on incoming calls
-- How tool trust manifests declare required capabilities
 - How to configure audience mapping and trusted issuers
 
 ## Why MCP needs per-tool authorization
@@ -47,17 +46,17 @@ sequenceDiagram
 
 ### Client side
 
-`McpClientTrustInterceptor` wraps the MCP client. Before each tool call, it:
+Your code calls `McpClientTrustInterceptor` before each tool call. The package does not reference the official MCP C# SDK. The interceptor:
 
 1. Asks the policy engine whether the call is allowed
 2. If permitted, mints a capability token scoped to the tool name and action
-3. Attaches the token to the outgoing call metadata
+3. Returns the token, which your code attaches to the outgoing call
 
 ### Server side
 
-`McpServerTrustGuard` wraps the MCP server's tool execution. On each incoming call, it:
+Your code calls `McpServerTrustGuard` before it runs a tool. The guard:
 
-1. Extracts the capability token from the call metadata
+1. Receives the tool name and token that your code extracted from the call
 2. Verifies the SD-JWT signature against trusted issuer keys
 3. Validates `aud` matches this MCP server
 4. Checks `exp` and `jti` (replay prevention)
@@ -66,32 +65,7 @@ sequenceDiagram
 
 ### Tool trust manifest
 
-Each MCP tool can declare a `McpToolTrustManifest` that specifies:
-
-- The required capability (tool name, action)
-- The expected audience
-- Whether sender constraints (DPoP, mTLS) are required
-- Tool registry integration via `IToolRegistry` for signed manifest verification
-
-```mermaid
-flowchart LR
-    subgraph Client["MCP Client"]
-        Agent[Agent Runtime]
-        Interceptor[McpClientTrustInterceptor]
-    end
-
-    subgraph Server["MCP Server"]
-        Guard[McpServerTrustGuard]
-        Registry[Tool Registry]
-        Tool[MCP Tool]
-    end
-
-    Agent --> Interceptor
-    Interceptor -->|"Tool call + SD-JWT"| Guard
-    Guard --> Registry
-    Registry -->|Verify manifest| Guard
-    Guard -->|Verified capability| Tool
-```
+`McpToolTrustManifest` is a data model that lists a tool's name, audience, actions, and maximum token lifetime. The guard does not read it.
 
 |                      |                                                                                                                                                               |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -102,15 +76,14 @@ flowchart LR
 
 ## Classes
 
-| Class                       | Purpose                                                          |
-| --------------------------- | ---------------------------------------------------------------- |
-| `McpToolTrustManifest`      | Declares required capabilities and audience for an MCP tool      |
-| `McpToolCall`               | Represents a tool invocation with name, arguments, and metadata  |
-| `McpToolCallEnvelope`       | Wraps a tool call with capability token and transport metadata   |
-| `McpClientTrustInterceptor` | Attaches capability tokens to outgoing MCP tool calls            |
-| `McpServerTrustGuard`       | Verifies capability tokens on incoming MCP tool executions       |
-| `McpClientTrustOptions`     | Client configuration: agent ID, audience mapping, token lifetime |
-| `McpServerTrustOptions`     | Server configuration: audience, trusted issuers                  |
+| Class                       | Purpose                                                             |
+| --------------------------- | ------------------------------------------------------------------- |
+| `McpToolTrustManifest`      | Data model for a tool's audience and actions. Not read by the guard |
+| `McpToolCall`               | Represents a tool invocation with name, arguments, and metadata     |
+| `McpClientTrustInterceptor` | Attaches capability tokens to outgoing MCP tool calls               |
+| `McpServerTrustGuard`       | Verifies capability tokens on incoming MCP tool executions          |
+| `McpClientTrustOptions`     | Client configuration: agent ID, audience mapping, token lifetime    |
+| `McpServerTrustOptions`     | Server configuration: audience, trusted issuers                     |
 
 ## Related concepts
 

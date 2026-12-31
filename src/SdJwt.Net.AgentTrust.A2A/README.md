@@ -1,29 +1,23 @@
 # SdJwt.Net.AgentTrust.A2A
 
-Agent-to-Agent (A2A) protocol integration for multi-agent delegation and trust.
+Delegated capability tokens for multi-agent workflows. This package does not implement the A2A protocol.
 
 ## Features
 
--   Agent card discovery and validation
--   Delegation token profiles for inter-agent trust
--   Trust chain validation across agent boundaries
--   Cross-agent capability propagation
+-   `A2ADelegationIssuer` mints delegated tokens after a policy check and a depth check
+-   `AttenuationValidator` checks that a child capability does not exceed its parent
+-   `DelegationChainValidator` verifies a single token and a maximum depth. It rejects chains of two or more tokens
 
 ## Usage
 
 ```csharp
 using SdJwt.Net.AgentTrust.A2A;
 
-// Create an agent card for discovery
-var card = new AgentCard
+var check = AttenuationValidator.Validate(parentOptions, childOptions);
+if (!check.IsValid)
 {
-    AgentId = "agent://alpha",
-    DisplayName = "Alpha Agent",
-    Capabilities = new[] { "Weather.Read", "Calendar.Write" },
-    TrustEndpoint = "https://alpha.example.com/.well-known/agent-trust"
-};
+    throw new InvalidOperationException(string.Join(" ", check.Violations));
+}
 
-// Validate a delegation chain
-var validator = new DelegationChainValidator(maxDepth: 3);
-var result = await validator.ValidateAsync(delegationToken);
+var delegated = await delegationIssuer.DelegateAsync(delegationOptions);
 ```

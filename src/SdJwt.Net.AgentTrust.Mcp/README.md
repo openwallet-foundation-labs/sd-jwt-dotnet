@@ -7,7 +7,6 @@ Model Context Protocol (MCP) integration for agent trust capability token propag
 -   MCP tool manifest with trust metadata
 -   Client-side interceptor for outbound token propagation
 -   Server-side guard for inbound token verification
--   Tool capability discovery
 
 ## Usage
 

@@ -13,7 +13,7 @@ The middleware extracts an SD-JWT capability token from the `Authorization` head
 ## What you will learn
 
 - How inbound verification works in the ASP.NET Core pipeline
-- What the middleware checks (signature, audience, expiry, replay, capability scope)
+- What the middleware checks (signature, audience, expiry, replay, policy)
 - How to configure trusted issuers and audience binding
 - How to access the verified capability in endpoint handlers
 
@@ -24,45 +24,34 @@ flowchart LR
     Agent["Agent Runtime"] -->|"HTTP + Bearer token"| Pipeline["ASP.NET Core Pipeline"]
     Pipeline --> MW["AgentTrust Middleware"]
     MW --> Verify["Verify SD-JWT signature"]
-    Verify --> Checks["Check aud, exp, jti\nEvaluate inbound policy\nValidate request binding"]
+    Verify --> Checks["Check aud, exp, jti\nEvaluate inbound policy"]
     Checks -->|Invalid| Reject["401/403"]
     Checks -->|Valid| Handler["Endpoint Handler\n(has verified capability)"]
 ```
 
-## Verification context
+## Reading the verified capability
 
-The middleware populates an `AgentTrustVerificationContext` containing:
+After a successful check, endpoint handlers read the result through `HttpContext` extensions:
 
-| Property             | Type                     | Description                                       |
-| -------------------- | ------------------------ | ------------------------------------------------- |
-| `Token`              | `string`                 | Raw SD-JWT token                                  |
-| `Capability`         | `CapabilityClaim`        | Verified capability claims (tool, action, limits) |
-| `Context`            | `CapabilityContext`      | Correlation metadata                              |
-| `Issuer`             | `string`                 | Token issuer identity                             |
-| `Audience`           | `string`                 | Expected audience                                 |
-| `TokenId`            | `string`                 | Unique token identifier (`jti`)                   |
-| `SecurityMode`       | `AgentTrustSecurityMode` | Current security mode (Demo/Pilot/Production)     |
-| `RequestBinding`     | `RequestBinding?`        | Bound request details if present                  |
-| `ProofMaterial`      | `ProofMaterial?`         | DPoP/mTLS proof material if present               |
-| `DelegationEvidence` | `DelegationEvidence?`    | Delegation chain evidence if present              |
-| `ActualRequest`      | `HttpRequestBinding?`    | Actual HTTP request for binding validation        |
+| Method                    | Returns                                           |
+| ------------------------- | ------------------------------------------------- |
+| `GetVerifiedCapability()` | `CapabilityClaim`: tool, action, resource, limits |
+| `GetCapabilityContext()`  | `CapabilityContext`: correlation metadata         |
+| `GetAgentIssuer()`        | Token issuer                                      |
 
 ## What the middleware checks
 
-| Step | Check                                                    | Failure response |
-| ---- | -------------------------------------------------------- | ---------------- |
-| 1    | `Authorization: Bearer` header present                   | 401 Unauthorized |
-| 2    | SD-JWT signature valid against trusted issuer keys       | 401 Unauthorized |
-| 3    | `aud` matches this service's configured audience         | 403 Forbidden    |
-| 4    | `exp` is still in the future (with clock skew tolerance) | 401 Unauthorized |
-| 5    | `jti` not already used (nonce store lookup)              | 403 Forbidden    |
-| 6    | Request binding validation (if `req_bind` present)       | 403 Forbidden    |
-| 7    | Sender constraint / PoP validation (if `cnf` present)    | 403 Forbidden    |
-| 8    | Inbound policy evaluation (if configured)                | 403 Forbidden    |
-| 9    | Record `jti` in nonce store                              | (internal)       |
-| 10   | Emit audit receipt                                       | (internal)       |
+| Step | Check                                                        | Failure response |
+| ---- | ------------------------------------------------------------ | ---------------- |
+| 1    | Token present in the configured header                       | 401 Unauthorized |
+| 2    | Issuer is trusted and the signature is valid                 | 403 Forbidden    |
+| 3    | `aud` matches the configured audience                        | 403 Forbidden    |
+| 4    | `exp` has not passed, and the lifetime is within the maximum | 403 Forbidden    |
+| 5    | Signing algorithm is allowed                                 | 403 Forbidden    |
+| 6    | `jti` has not been used                                      | 403 Forbidden    |
+| 7    | Inbound policy permits the call                              | 403 Forbidden    |
 
-After verification, the middleware populates `HttpContext.Items` with the `AgentTrustVerificationContext`. Endpoint handlers can access `cap.tool`, `cap.action`, `cap.limits`, `ctx` correlation metadata, and delegation evidence.
+The middleware does not check request binding (`req_bind`) or proof of possession (`cnf`). It writes a receipt when policy denies a call and after a permitted call completes. It does not write one when token verification fails.
 
 ```mermaid
 flowchart TD
@@ -74,7 +63,7 @@ flowchart TD
     end
 
     Auth --> AT
-    AT -->|Populates\nVerificationContext| Authz
+    AT -->|Verified capability| Authz
     Authz --> EP
 ```
 
@@ -82,7 +71,7 @@ flowchart TD
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Audience**         | ASP.NET Core developers adding capability-token verification to HTTP APIs.                                                                                                    |
 | **Purpose**          | Explain the inbound verification middleware pipeline: what it checks, how it integrates with standard authentication, and how endpoint handlers access verified capabilities. |
-| **Scope**            | Middleware configuration, 8-step check table, relationship to `[Authorize]`. Out of scope: MCP interceptors (see [MCP Trust Interceptor](agent-trust-mcp.md)).                |
+| **Scope**            | Middleware configuration, check table, relationship to `[Authorize]`. Out of scope: MCP interceptors (see [MCP Trust Interceptor](agent-trust-mcp.md)).                       |
 | **Success criteria** | Reader can add `UseAgentTrustVerification()` to the ASP.NET Core pipeline and access verified capability claims in endpoint handlers.                                         |
 
 ## Relationship to standard ASP.NET Core authentication

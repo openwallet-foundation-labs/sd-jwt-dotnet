@@ -123,7 +123,7 @@ This prevents privilege escalation through multi-hop delegation.
 | Unlinkability         | Verifier sees full identity | Verifier sees only scoped capability |
 | Minimal data exposure | Full payload always sent    | Privacy-preserving by default        |
 
-For a complete treatment see [Agent Trust Kits](../concepts/agent-trust-kits.md).
+For a complete treatment see [Agent Trust Kits](../../concepts/agent-trust-kits.md).
 
 ---
 
@@ -339,34 +339,33 @@ messages.Add(new ChatMessage(ChatRole.Tool,
 
 ## Security properties demonstrated
 
-| Property                | How it works                                                     |
-| ----------------------- | ---------------------------------------------------------------- |
-| **Least privilege**     | Each agent/tool/action triple requires an explicit allow rule    |
-| **Time-limited tokens** | Tokens expire in 30-120 seconds (configurable per rule)          |
-| **Single-use tokens**   | `MemoryNonceStore` tracks consumed JTIs; replay returns 403      |
-| **Audience binding**    | Token `aud` must match the tool server's configured audience     |
-| **Issuer verification** | Server only accepts tokens from agents in `TrustedIssuers` map   |
-| **Tool-name binding**   | Token's `cap.tool` must match the endpoint being called          |
-| **Dual enforcement**    | Client pre-flight AND server verification (defense in depth)     |
-| **Delegation depth**    | A2A tokens are depth-limited with cryptographic hop verification |
+| Property                | How it works                                                   |
+| ----------------------- | -------------------------------------------------------------- |
+| **Least privilege**     | Each agent/tool/action triple requires an explicit allow rule  |
+| **Time-limited tokens** | Tokens expire in 30-120 seconds (configurable per rule)        |
+| **Single-use tokens**   | `MemoryNonceStore` tracks consumed JTIs; replay returns 403    |
+| **Audience binding**    | Token `aud` must match the tool server's configured audience   |
+| **Issuer verification** | Server only accepts tokens from agents in `TrustedIssuers` map |
+| **Tool-name binding**   | Token's `cap.tool` must match the endpoint being called        |
+| **Dual enforcement**    | Client pre-flight AND server verification (defense in depth)   |
+| **Delegation depth**    | A2A tokens are depth-limited when minted                       |
 
 ---
 
 ## Observability
 
-Both client and server emit OpenTelemetry metrics (per spec Section 24.1):
+Both client and server emit OpenTelemetry metrics:
 
-| Metric                                      | Description                |
-| ------------------------------------------- | -------------------------- |
-| `agent_trust.capability.minted`             | Tokens issued by client    |
-| `agent_trust.capability.verified`           | Tokens verified by server  |
-| `agent_trust.capability.rejected`           | Verification failures      |
-| `agent_trust.policy.evaluated`              | Total policy evaluations   |
-| `agent_trust.replay.detected`               | Replay attempts detected   |
-| `agent_trust.request_binding.failed`        | Request binding mismatches |
-| `agent_trust.mint.duration_ms`              | Token minting latency      |
-| `agent_trust.verify.duration_ms`            | Token verification latency |
-| `agent_trust.policy.evaluation_duration_ms` | Policy evaluation latency  |
+| Metric                               | Description                |
+| ------------------------------------ | -------------------------- |
+| `agent_trust.capability.minted`      | Tokens issued by client    |
+| `agent_trust.capability.verified`    | Tokens verified by server  |
+| `agent_trust.capability.rejected`    | Verification failures      |
+| `agent_trust.policy.evaluated`       | Total policy evaluations   |
+| `agent_trust.replay.detected`        | Replay attempts detected   |
+| `agent_trust.request_binding.failed` | Request binding mismatches |
+| `agent_trust.mint.duration`          | Token minting latency      |
+| `agent_trust.verify.duration`        | Token verification latency |
 
 Console exporters are enabled in the demo. In production, these route to Azure Monitor, Prometheus, or any OTLP-compatible backend.
 
@@ -406,6 +405,5 @@ Console exporters are enabled in the demo. In production, these route to Azure M
 - [Demo Scenarios](demo-scenarios.md) -- scenario catalogue
 - [Agent Trust Integration Guide](../../guides/agent-trust-integration.md)
 - [Agent Trust Kits](../../concepts/agent-trust-kits.md)
-- [Agent Trust PoC Design Rationale](../../project/archive/agent-trust-poc-e2e.md) -- historical proposal
 - [SD-JWT RFC 9901](https://www.rfc-editor.org/rfc/rfc9901)
 - [Model Context Protocol](https://modelcontextprotocol.io/)

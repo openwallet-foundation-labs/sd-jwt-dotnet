@@ -41,32 +41,9 @@ public record AgentTrustVerificationOptions
     public IReadOnlyList<string> ExcludedPaths { get; init; } = ["/health", "/ready", "/.well-known/*"];
 
     /// <summary>
-    /// Enforce action constraints.
-    /// </summary>
-    public bool EnforceActionConstraints { get; init; } = true;
-
-    /// <summary>
-    /// Enforce limits.
-    /// </summary>
-    public bool EnforceLimits { get; init; } = true;
-
-    /// <summary>
     /// Emit receipts.
     /// </summary>
     public bool EmitReceipts { get; init; } = true;
-
-    /// <summary>
-    /// Optional JWKS endpoint.
-    /// </summary>
-    public string? JwksEndpoint
-    {
-        get; init;
-    }
-
-    /// <summary>
-    /// JWKS cache duration.
-    /// </summary>
-    public TimeSpan JwksCacheDuration { get; init; } = TimeSpan.FromMinutes(15);
 
     /// <summary>
     /// Security mode for verification strictness.

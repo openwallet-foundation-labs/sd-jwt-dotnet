@@ -23,4 +23,9 @@
         <ProjectReference Include="..\SdJwt.Net\SdJwt.Net.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- Shared internal source, so that it does not become public API -->
+        <Compile Include="..\SdJwt.Net\Internal\CertificateChains.cs" Link="Internal\CertificateChains.cs" />
+    </ItemGroup>
+
 </Project>

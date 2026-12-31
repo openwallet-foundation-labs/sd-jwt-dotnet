@@ -43,6 +43,7 @@
         </ItemGroup>
         <ItemGroup>
                 <Compile Include="..\SdJwt.Net\Internal\BoundedHttpContent.cs" Link="Internal\BoundedHttpContent.cs" />
+                <Compile Include="..\SdJwt.Net\Internal\CertificateChains.cs" Link="Internal\CertificateChains.cs" />
                 <Compile Include="..\SdJwt.Net\Internal\SigningCertificates.cs" Link="Internal\SigningCertificates.cs" />
         </ItemGroup>
         <ItemGroup>

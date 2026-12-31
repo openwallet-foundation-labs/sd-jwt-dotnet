@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PeterO.Cbor;
+using SdJwt.Net.Internal;
 using SdJwt.Net.Mdoc.Cose;
 using SdJwt.Net.Mdoc.Handover;
 using SdJwt.Net.Mdoc.Models;
@@ -574,30 +575,6 @@ public class MdocVerifier
 
     private bool VerifyCertificateChain(byte[] certBytes, byte[][]? chainCerts = null)
     {
-#if NETSTANDARD2_1
-        // Limited chain validation on netstandard2.1
-        try
-        {
-            using var cert = new X509Certificate2(certBytes);
-            // Check basic validity
-            if (cert.NotAfter < DateTime.UtcNow || cert.NotBefore > DateTime.UtcNow)
-            {
-                return false;
-            }
-
-            // Check against trusted issuers
-            if (_options.TrustedIssuers.Count > 0)
-            {
-                return MatchesTrustedIssuer(cert);
-            }
-
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-#else
 #if NET9_0_OR_GREATER
         using var cert = X509CertificateLoader.LoadCertificate(certBytes);
 #else
@@ -625,7 +602,7 @@ public class MdocVerifier
                 }
             }
 
-            // Add trusted issuer certificates as extra store certs
+            var trustedIssuers = new X509Certificate2Collection();
             foreach (var trustedCertBytes in _options.TrustedIssuers)
             {
 #if NET9_0_OR_GREATER
@@ -634,29 +611,21 @@ public class MdocVerifier
                 var trustedCert = new X509Certificate2(trustedCertBytes);
 #endif
                 certsToDispose.Add(trustedCert);
+                trustedIssuers.Add(trustedCert);
                 chain.ChainPolicy.ExtraStore.Add(trustedCert);
             }
 
-            if (_options.TrustedIssuers.Count > 0)
-            {
-                chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-                foreach (var trustedCertBytes in _options.TrustedIssuers)
-                {
-#if NET9_0_OR_GREATER
-                    var trustedCert = X509CertificateLoader.LoadCertificate(trustedCertBytes);
-#else
-                    var trustedCert = new X509Certificate2(trustedCertBytes);
-#endif
-                    certsToDispose.Add(trustedCert);
-                    chain.ChainPolicy.CustomTrustStore.Add(trustedCert);
-                }
-            }
-
-            var isValid = chain.Build(cert);
+            var isValid = CertificateChains.Build(chain, cert, trustedIssuers);
 
             if (!isValid && _options.TrustedIssuers.Count > 0)
             {
                 // Also try direct match against trusted issuers
+#if NETSTANDARD2_1
+                if (cert.NotAfter.ToUniversalTime() < DateTime.UtcNow || cert.NotBefore.ToUniversalTime() > DateTime.UtcNow)
+                {
+                    return false;
+                }
+#endif
                 return MatchesTrustedIssuer(cert);
             }
 
@@ -669,7 +638,6 @@ public class MdocVerifier
                 c.Dispose();
             }
         }
-#endif
     }
 
     private bool MatchesTrustedIssuer(X509Certificate2 cert)

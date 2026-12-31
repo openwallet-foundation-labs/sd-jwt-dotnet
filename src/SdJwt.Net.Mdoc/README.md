@@ -176,7 +176,9 @@ public sealed class StatusListRevocationProvider(StatusListVerifier verifier, St
         var result = await verifier.CheckStatusAsync(
             StatusClaim.FromCbor(context.Status),
             _ => throw new SecurityTokenException("Set CwtSigningKeyResolver to resolve the signing key."),
-            options);
+            options,
+            null,
+            cancellationToken);
         return !result.IsValid;
     }
 }
@@ -200,10 +202,12 @@ var verifier = new MdocVerifier(new MdocVerificationOptions
     RevocationProvider = new StatusListRevocationProvider(statusVerifier, statusOptions)
 });
 
-var result = verifier.VerifyDocument(document, sessionTranscript);
+var result = await verifier.VerifyDocumentAsync(document, sessionTranscript, cancellationToken);
 ```
 
 -   A check that cannot be completed never counts as valid. If the provider throws, or none is configured, `IsValid` and `RevocationCheckPassed` are `false`.
+-   Use `VerifyAsync` or `VerifyDocumentAsync` with a provider that performs I/O. `Verify` and `VerifyDocument` give the same results, but they block the calling thread and can deadlock on a UI thread.
+-   If you cancel the token, the async methods throw `OperationCanceledException`. A timeout inside the provider gives an invalid result instead.
 -   Keep `VerifyCertificateChain` on. Otherwise anyone can sign an mdoc that makes your verifier fetch a URI of their choice.
 -   Existing providers that implement `IsRevokedAsync(issuerCertificate, docType)` still work, but they cannot tell which credential to check.
 -   `MobileSecurityObject.Status` also keeps other mechanisms, such as the ISO `identifier_list`, but this package does not evaluate them. `StatusClaim.FromCbor` rejects a status that has no `status_list`.

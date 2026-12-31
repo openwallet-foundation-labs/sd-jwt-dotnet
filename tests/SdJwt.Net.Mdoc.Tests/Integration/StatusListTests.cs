@@ -102,6 +102,18 @@ public class StatusListTests : TestBase
         ShouldBeRejected(result);
     }
 
+    [Fact]
+    public async Task Verify_WhenCallerCancelsDuringFetch_ThrowsOperationCanceled()
+    {
+        using var source = new CancellationTokenSource();
+        var handler = new HangingHandler(onRequest: source.Cancel);
+
+        var act = () => IssuePresentAndVerifyAsync(StatusType.Valid, handler: handler, cancellationToken: source.Token)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
     private static void ShouldBeRejected(MdocVerificationResult result)
     {
         result.IsValid.Should().BeFalse();
@@ -120,7 +132,9 @@ public class StatusListTests : TestBase
         byte[]? statusReference = null,
         ECDsa? listKey = null,
         HttpStatusCode httpStatus = HttpStatusCode.OK,
-        Action<StatusListOptions>? configure = null)
+        Action<StatusListOptions>? configure = null,
+        HttpMessageHandler? handler = null,
+        CancellationToken cancellationToken = default)
     {
         // Issuer: publish the list and sign an mdoc that points to it
         var values = new byte[8];
@@ -147,7 +161,10 @@ public class StatusListTests : TestBase
             document, new Dictionary<string, List<string>> { [MdlNamespace] = new() { "family_name" } })).ToCbor();
 
         // Verifier
-        using var httpClient = new HttpClient(new StubHandler(token, httpStatus));
+        using var httpClient = new HttpClient(handler ?? new StubHandler(token, httpStatus))
+        {
+            Timeout = TimeSpan.FromSeconds(10)
+        };
         using var statusVerifier = new StatusListVerifier(httpClient);
         var statusOptions = new StatusListOptions
         {
@@ -166,7 +183,8 @@ public class StatusListTests : TestBase
             RevocationProvider = new StatusListRevocationProvider(statusVerifier, statusOptions)
         });
 
-        return verifier.Verify(DeviceResponse.FromCbor(presentation)).Should().ContainSingle().Subject;
+        var results = await verifier.VerifyAsync(DeviceResponse.FromCbor(presentation), cancellationToken: cancellationToken);
+        return results.Should().ContainSingle().Subject;
     }
 
     /// <summary>
@@ -183,7 +201,9 @@ public class StatusListTests : TestBase
             var result = await verifier.CheckStatusAsync(
                 StatusClaim.FromCbor(context.Status),
                 _ => throw new SecurityTokenException("Set CwtSigningKeyResolver to resolve the signing key."),
-                options);
+                options,
+                null,
+                cancellationToken);
             return !result.IsValid;
         }
     }
@@ -192,5 +212,15 @@ public class StatusListTests : TestBase
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(status) { Content = new ByteArrayContent(body) });
+    }
+
+    private sealed class HangingHandler(Action onRequest) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            onRequest();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable.");
+        }
     }
 }

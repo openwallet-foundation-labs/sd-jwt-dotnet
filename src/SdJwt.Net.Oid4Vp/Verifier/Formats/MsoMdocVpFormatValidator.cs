@@ -28,7 +28,8 @@ public sealed class MsoMdocVpFormatValidator : IVpFormatValidator
     public string Format => Oid4VpConstants.MsoMdocFormat;
 
     /// <inheritdoc/>
-    public Task<VpFormatValidationResult> ValidateAsync(
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task<VpFormatValidationResult> ValidateAsync(
         object presentation,
         DcqlCredentialQuery query,
         VpFormatValidationContext context,
@@ -36,7 +37,7 @@ public sealed class MsoMdocVpFormatValidator : IVpFormatValidator
     {
         if (presentation is not string encodedDeviceResponse || string.IsNullOrWhiteSpace(encodedDeviceResponse))
         {
-            return Task.FromResult(VpFormatValidationResult.Failed("mso_mdoc presentation must be a non-empty base64url string."));
+            return VpFormatValidationResult.Failed("mso_mdoc presentation must be a non-empty base64url string.");
         }
 
         DeviceResponse response;
@@ -46,37 +47,37 @@ public sealed class MsoMdocVpFormatValidator : IVpFormatValidator
         }
         catch (Exception ex)
         {
-            return Task.FromResult(VpFormatValidationResult.Failed($"mso_mdoc presentation is not a valid DeviceResponse: {ex.Message}"));
+            return VpFormatValidationResult.Failed($"mso_mdoc presentation is not a valid DeviceResponse: {ex.Message}");
         }
 
         var expectedDoctype = (query.Meta as MsoMdocMeta)?.DoctypeValue;
         if (!string.IsNullOrWhiteSpace(expectedDoctype) &&
             !response.Documents.Any(document => string.Equals(document.DocType, expectedDoctype, StringComparison.Ordinal)))
         {
-            return Task.FromResult(VpFormatValidationResult.Failed($"mso_mdoc DeviceResponse does not contain doctype '{expectedDoctype}'."));
+            return VpFormatValidationResult.Failed($"mso_mdoc DeviceResponse does not contain doctype '{expectedDoctype}'.");
         }
 
         var sessionTranscript = CreateSessionTranscript(context, out var contextError);
         if (sessionTranscript == null && context.RequireCryptographicHolderBinding)
         {
-            return Task.FromResult(VpFormatValidationResult.Failed(contextError));
+            return VpFormatValidationResult.Failed(contextError);
         }
 
-        var results = _verifier.Verify(response, sessionTranscript);
+        var results = await _verifier.VerifyAsync(response, sessionTranscript, cancellationToken).ConfigureAwait(false);
         if (results.Count == 0 || results.Any(result => !result.IsValid))
         {
             var error = results.FirstOrDefault(result => !result.IsValid)?.Errors.FirstOrDefault() ?? "mdoc verification failed.";
-            return Task.FromResult(VpFormatValidationResult.Failed(error));
+            return VpFormatValidationResult.Failed(error);
         }
 
         // The verifier can be configured to skip device authentication
         if (context.RequireCryptographicHolderBinding && results.Any(result => !result.DeviceSignatureValid))
         {
-            return Task.FromResult(VpFormatValidationResult.Failed(
-                "mso_mdoc presentation requires cryptographic holder binding, but the MdocVerifier does not verify device signatures."));
+            return VpFormatValidationResult.Failed(
+                "mso_mdoc presentation requires cryptographic holder binding, but the MdocVerifier does not verify device signatures.");
         }
 
-        return Task.FromResult(VpFormatValidationResult.Success());
+        return VpFormatValidationResult.Success();
     }
 
     /// <summary>

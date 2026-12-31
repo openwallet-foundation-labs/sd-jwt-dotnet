@@ -43,35 +43,77 @@ public class MdocVerifier
     }
 
     /// <summary>
-    /// Verifies a DeviceResponse.
+    /// Verifies a DeviceResponse. Blocks the calling thread while a revocation provider runs.
+    /// Use <see cref="VerifyAsync"/> with a provider that performs I/O.
     /// </summary>
     /// <param name="response">The device response to verify.</param>
     /// <param name="sessionTranscript">
     /// Session transcript for device authentication. Required unless <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
     /// </param>
     /// <returns>Verification result for each document.</returns>
-    public List<MdocVerificationResult> Verify(DeviceResponse response, SessionTranscript? sessionTranscript = null)
+    public List<MdocVerificationResult> Verify(DeviceResponse response, SessionTranscript? sessionTranscript = null) =>
+        VerifyAsync(response, sessionTranscript, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Verifies a DeviceResponse without blocking the calling thread while a revocation provider runs.
+    /// </summary>
+    /// <param name="response">The device response to verify.</param>
+    /// <param name="sessionTranscript">
+    /// Session transcript for device authentication. Required unless <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token, also passed to the revocation provider.</param>
+    /// <returns>Verification result for each document.</returns>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled. No results are returned, including for documents already verified.
+    /// </exception>
+    public async Task<List<MdocVerificationResult>> VerifyAsync(
+        DeviceResponse response,
+        SessionTranscript? sessionTranscript = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var results = new List<MdocVerificationResult>();
 
         foreach (var doc in response.Documents)
         {
-            results.Add(VerifyDocument(doc, sessionTranscript));
+            results.Add(await VerifyDocumentAsync(doc, sessionTranscript, cancellationToken).ConfigureAwait(false));
         }
 
         return results;
     }
 
     /// <summary>
-    /// Verifies a Document.
+    /// Verifies a Document. Blocks the calling thread while a revocation provider runs.
+    /// Use <see cref="VerifyDocumentAsync"/> with a provider that performs I/O.
     /// </summary>
     /// <param name="document">The document to verify.</param>
     /// <param name="sessionTranscript">
     /// Session transcript for device authentication. Required unless <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
     /// </param>
     /// <returns>Verification result.</returns>
-    public MdocVerificationResult VerifyDocument(Document document, SessionTranscript? sessionTranscript = null)
+    public MdocVerificationResult VerifyDocument(Document document, SessionTranscript? sessionTranscript = null) =>
+        VerifyDocumentAsync(document, sessionTranscript, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Verifies a Document without blocking the calling thread while a revocation provider runs.
+    /// </summary>
+    /// <param name="document">The document to verify.</param>
+    /// <param name="sessionTranscript">
+    /// Session transcript for device authentication. Required unless <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token, also passed to the revocation provider.</param>
+    /// <returns>
+    /// Verification result. It is invalid if the revocation provider fails or times out on its own.
+    /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public async Task<MdocVerificationResult> VerifyDocumentAsync(
+        Document document,
+        SessionTranscript? sessionTranscript = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var result = new MdocVerificationResult();
 
         // Check allowed doc types
@@ -150,10 +192,10 @@ public class MdocVerifier
                 return result;
             }
 
-            var deviceSigValid = VerifyDeviceSignature(
+            var deviceSigValid = await VerifyDeviceSignatureAsync(
                 document,
                 result.MobileSecurityObject,
-                sessionTranscript);
+                sessionTranscript).ConfigureAwait(false);
             result.DeviceSignatureValid = deviceSigValid;
             if (!deviceSigValid)
             {
@@ -177,14 +219,20 @@ public class MdocVerifier
             bool isRevoked;
             try
             {
-                isRevoked = _options.RevocationProvider
+                isRevoked = await _options.RevocationProvider
                     .IsRevokedAsync(new MdocRevocationContext
                     {
                         IssuerCertificate = GetIssuerCertificateBytes(document),
                         DocType = document.DocType,
                         Status = result.MobileSecurityObject.Status
-                    })
-                    .GetAwaiter().GetResult();
+                    }, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+            {
+                // The caller gave up, so there is no result to report. Providers may wrap the cancellation
+                // in another exception type. A provider's own timeout does not cancel the caller's token.
+                throw new OperationCanceledException("The mdoc verification was canceled.", ex, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -363,7 +411,7 @@ public class MdocVerifier
         return now >= validFrom - tolerance && now <= validUntil + tolerance;
     }
 
-    private bool VerifyDeviceSignature(
+    private async Task<bool> VerifyDeviceSignatureAsync(
         Document document,
         MobileSecurityObject mso,
         SessionTranscript sessionTranscript)
@@ -383,7 +431,7 @@ public class MdocVerifier
 
         if (deviceAuth.DeviceMac != null)
         {
-            return VerifyDeviceMac0(deviceAuth.DeviceMac, mso, sessionTranscript);
+            return await VerifyDeviceMac0Async(deviceAuth.DeviceMac, mso, sessionTranscript).ConfigureAwait(false);
         }
 
         return false;
@@ -427,7 +475,7 @@ public class MdocVerifier
         return _cryptoProvider.Verify(deviceSig, deviceKey, externalAad);
     }
 
-    private bool VerifyDeviceMac0(
+    private async Task<bool> VerifyDeviceMac0Async(
         byte[] deviceMacBytes,
         MobileSecurityObject mso,
         SessionTranscript sessionTranscript)
@@ -481,7 +529,7 @@ public class MdocVerifier
             macStructure.Add(payload);
             var macStructureBytes = macStructure.EncodeToBytes();
 
-            return _cryptoProvider.VerifyMacAsync(macStructureBytes, tag, eMacKey).GetAwaiter().GetResult();
+            return await _cryptoProvider.VerifyMacAsync(macStructureBytes, tag, eMacKey).ConfigureAwait(false);
         }
         catch
         {

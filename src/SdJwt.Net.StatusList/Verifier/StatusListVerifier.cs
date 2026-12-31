@@ -157,11 +157,17 @@ public class StatusListVerifier : IDisposable
         try
         {
             // Get Status List Token
-            var statusListToken = await GetStatusListTokenAsync(statusListUri, options, cancellationToken);
+            var (statusListToken, etag, fromCache) = await GetStatusListTokenAsync(statusListUri, options, cancellationToken);
 
             // Parse and validate the token
             var statusListPayload = await ParseAndValidateStatusListTokenAsync(statusListToken, issuerKeyProvider, statusListUri, options, credentialIssuer);
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Cache only validated tokens, so that a bad response cannot fail later checks
+            if (options.CacheStatusLists && !fromCache)
+            {
+                CacheStatusListToken(statusListUri, statusListToken, etag, statusListPayload.TimeToLive, options);
+            }
 
             // Check the status
             var statusResult = await CheckTokenStatusAsync(statusListPayload, credentialIndex, options);
@@ -259,21 +265,20 @@ public class StatusListVerifier : IDisposable
     }
 
     /// <summary>
-    /// Retrieves a Status List Token from the specified URI with caching support.
+    /// Retrieves a Status List Token from the cache or from the specified URI.
     /// Implements the HTTP fetching rules per RFC 10100,
-    /// including Accept header negotiation, conditional requests, and TTL-based caching.
+    /// including Accept header negotiation and conditional requests.
+    /// A fetched token is not validated yet, so the caller caches it after validation.
     /// </summary>
-    private async Task<byte[]> GetStatusListTokenAsync(string uri, StatusListOptions options, CancellationToken cancellationToken)
+    private async Task<(byte[] Token, string? ETag, bool FromCache)> GetStatusListTokenAsync(string uri, StatusListOptions options, CancellationToken cancellationToken)
     {
-        // The same URI can serve both formats, so they are cached separately
-        var cacheKey = $"status_list:{options.TokenFormat}:{uri}";
-        var etagKey = $"etag:{options.TokenFormat}:{uri}";
+        var (cacheKey, etagKey) = GetCacheKeys(uri, options);
 
         // Check cache first
         if (options.CacheStatusLists && _memoryCache.TryGetValue(cacheKey, out byte[]? cachedToken))
         {
             _logger.LogDebug("Retrieved Status List Token from cache for URI {Uri}", uri);
-            return cachedToken!;
+            return (cachedToken!, null, true);
         }
 
         _logger.LogDebug("Fetching Status List Token from URI {Uri}", uri);
@@ -297,51 +302,52 @@ public class StatusListVerifier : IDisposable
         {
             // Content hasn't changed, return cached version
             if (_memoryCache.TryGetValue(cacheKey, out cachedToken))
-                return cachedToken!;
+                return (cachedToken!, null, true);
         }
 
         response.EnsureSuccessStatusCode();
 
         var statusListToken = await ReadBytesAsync(response, options, "Status List Token", cancellationToken);
 
-        // Cache the result with TTL considerations
-        if (options.CacheStatusLists)
+        return (statusListToken, response.Headers.ETag?.Tag, false);
+    }
+
+    /// <summary>
+    /// Returns the cache keys of a token and its ETag. The same URI can serve both formats, so they are cached separately.
+    /// </summary>
+    private static (string Token, string ETag) GetCacheKeys(string uri, StatusListOptions options)
+    {
+        return ($"status_list:{options.TokenFormat}:{uri}", $"etag:{options.TokenFormat}:{uri}");
+    }
+
+    /// <summary>
+    /// Caches a validated Status List Token and its ETag for the configured duration, or for the ttl of the token if that is shorter.
+    /// </summary>
+    private void CacheStatusListToken(string uri, byte[] statusListToken, string? etag, int? timeToLive, StatusListOptions options)
+    {
+        var (cacheKey, etagKey) = GetCacheKeys(uri, options);
+
+        var cacheDuration = options.CacheDuration;
+        if (timeToLive > 0 && timeToLive.Value < cacheDuration.TotalSeconds)
         {
-            // Try to determine cache duration from token TTL
-            var cacheDuration = options.CacheDuration;
-            try
-            {
-                var ttl = options.TokenFormat == StatusListTokenFormat.Cwt
-                    ? StatusListCwt.Decode(statusListToken).Payload.TimeToLive
-                    : ReadTimeToLive(new JwtSecurityTokenHandler().ReadJwtToken(Encoding.UTF8.GetString(statusListToken)));
-                if (ttl > 0)
-                {
-                    cacheDuration = TimeSpan.FromSeconds(Math.Min(ttl.Value, (int)cacheDuration.TotalSeconds));
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to parse TTL from Status List Token, using default cache duration");
-            }
-
-            var cacheOptions = new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = cacheDuration,
-                Size = 1
-            };
-
-            _memoryCache.Set(cacheKey, statusListToken, cacheOptions);
-
-            // Cache ETag for conditional requests
-            if (response.Headers.ETag != null)
-            {
-                _memoryCache.Set(etagKey, response.Headers.ETag.Tag, cacheOptions);
-            }
-
-            _logger.LogDebug("Cached Status List Token for URI {Uri} with duration {Duration}", uri, cacheDuration);
+            cacheDuration = TimeSpan.FromSeconds(timeToLive.Value);
         }
 
-        return statusListToken;
+        var cacheOptions = new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = cacheDuration,
+            Size = 1
+        };
+
+        _memoryCache.Set(cacheKey, statusListToken, cacheOptions);
+
+        // Cache ETag for conditional requests
+        if (etag != null)
+        {
+            _memoryCache.Set(etagKey, etag, cacheOptions);
+        }
+
+        _logger.LogDebug("Cached Status List Token for URI {Uri} with duration {Duration}", uri, cacheDuration);
     }
 
     /// <summary>

@@ -28,8 +28,11 @@ public class WalletOptions
     }
 
     /// <summary>
-    /// Whether to automatically validate credentials on add.
+    /// Whether to validate credentials before they are stored, including those issued through OpenID4VCI.
     /// </summary>
+    /// <remarks>
+    /// The format plugin does the validation. A credential whose format has no plugin is stored without it.
+    /// </remarks>
     public bool ValidateOnAdd { get; set; } = true;
 
     /// <summary>

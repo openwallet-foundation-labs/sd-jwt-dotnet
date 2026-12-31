@@ -822,21 +822,9 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
 
         await ValidateBeforeStoreAsync(stored, cancellationToken).ConfigureAwait(false);
 
-        // Validate if configured
-        if (_options.ValidateOnAdd && !string.IsNullOrEmpty(credential.Format))
+        if (_options.ValidateOnAdd && GetFormatPluginById(credential.Format) is { } plugin)
         {
-            var plugin = GetFormatPluginById(credential.Format);
-            if (plugin != null)
-            {
-                var validation = await plugin.ValidateAsync(credential, new ValidationContext(), cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (!validation.IsValid)
-                {
-                    throw new InvalidOperationException(
-                        $"Credential validation failed: {string.Join(", ", validation.Errors ?? Array.Empty<string>())}");
-                }
-            }
+            await ValidateFormatAsync(plugin, credential, cancellationToken).ConfigureAwait(false);
         }
 
         // Store the credential
@@ -1273,6 +1261,21 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
         StoredCredential credential,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    private static async Task ValidateFormatAsync(
+        ICredentialFormatPlugin plugin,
+        ParsedCredential credential,
+        CancellationToken cancellationToken)
+    {
+        var validation = await plugin.ValidateAsync(credential, new ValidationContext(), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!validation.IsValid)
+        {
+            throw new InvalidOperationException(
+                $"Credential validation failed: {string.Join(", ", validation.Errors ?? Array.Empty<string>())}");
+        }
+    }
+
     private async Task<IssuanceResult> StoreIssuedCredentialsAsync(
         IssuanceResult issuanceResult,
         CancellationToken cancellationToken)
@@ -1286,6 +1289,13 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
         foreach (var issuedCredential in issuanceResult.Credentials)
         {
             await ValidateBeforeStoreAsync(issuedCredential, cancellationToken).ConfigureAwait(false);
+
+            if (_options.ValidateOnAdd && GetFormatPluginById(issuedCredential.Format) is { } plugin)
+            {
+                var parsed = await plugin.ParseAsync(issuedCredential.RawCredential, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                await ValidateFormatAsync(plugin, parsed, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         var storedCredentials = new List<StoredCredential>(issuanceResult.Credentials.Count);

@@ -46,7 +46,9 @@ public class MdocVerifier
     /// Verifies a DeviceResponse.
     /// </summary>
     /// <param name="response">The device response to verify.</param>
-    /// <param name="sessionTranscript">Session transcript for device authentication.</param>
+    /// <param name="sessionTranscript">
+    /// Session transcript for device authentication. Required unless <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
+    /// </param>
     /// <returns>Verification result for each document.</returns>
     public List<MdocVerificationResult> Verify(DeviceResponse response, SessionTranscript? sessionTranscript = null)
     {
@@ -64,7 +66,9 @@ public class MdocVerifier
     /// Verifies a Document.
     /// </summary>
     /// <param name="document">The document to verify.</param>
-    /// <param name="sessionTranscript">Session transcript for device authentication.</param>
+    /// <param name="sessionTranscript">
+    /// Session transcript for device authentication. Required unless <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
+    /// </param>
     /// <returns>Verification result.</returns>
     public MdocVerificationResult VerifyDocument(Document document, SessionTranscript? sessionTranscript = null)
     {
@@ -129,11 +133,23 @@ public class MdocVerifier
             result.ValidityPeriodValid = true;
         }
 
-        // Verify device signature if present and required
-        if (_options.VerifyDeviceSignature &&
-            document.DeviceSigned?.DeviceAuth != null &&
-            sessionTranscript != null)
+        // Verify device authentication. Without it, or without a transcript to check it against,
+        // nothing proves that the presenter holds the document, so fail closed.
+        if (_options.VerifyDeviceSignature)
         {
+            if (document.DeviceSigned?.DeviceAuth is not { } deviceAuth ||
+                (deviceAuth.DeviceSignature == null && deviceAuth.DeviceMac == null))
+            {
+                result.Errors.Add("Device authentication is missing. To check an issued document that is not a presentation, disable VerifyDeviceSignature.");
+                return result;
+            }
+
+            if (sessionTranscript == null)
+            {
+                result.Errors.Add("A session transcript is required to verify device authentication.");
+                return result;
+            }
+
             var deviceSigValid = VerifyDeviceSignature(
                 document,
                 result.MobileSecurityObject,

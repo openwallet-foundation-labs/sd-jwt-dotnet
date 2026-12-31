@@ -179,6 +179,7 @@ public class MdocRevocationTests : TestBase
         return new MdocVerifier(new MdocVerificationOptions
         {
             VerifyCertificateChain = false,
+            VerifyDeviceSignature = false,
             VerifyRevocation = true,
             RevocationProvider = provider
         }).VerifyDocument(document);

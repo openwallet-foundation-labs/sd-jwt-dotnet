@@ -289,7 +289,7 @@ The verifier:
 3. For each presented IssuerSignedItem:
    - Computes `SHA256(item.ToCbor())`
    - Checks digest exists in MSO's valueDigests
-4. Validates the MSO's deviceKey matches (if DeviceSigned present)
+4. Verifies the device authentication with the MSO's deviceKey. It rejects the document if the device authentication or the session transcript is missing
 
 ```csharp
 var verifier = new MdocVerifier();
@@ -422,7 +422,11 @@ public class WalletPresentationService
 }
 ```
 
+This example does not add a device signature, so `MdocVerifier` rejects the result by default. `MdocPresenter` adds one if you give it the device key and `transcript`.
+
 ### Phase 3: verifier validation
+
+Pass the session transcript of your own request to `MdocVerifier`. Without it, verification fails.
 
 ```csharp
 using SdJwt.Net.Mdoc.Verifier;
@@ -657,6 +661,8 @@ if (transcript.Nonce != expectedNonce)
     throw new SecurityException("Nonce mismatch - possible replay attack");
 ```
 
+`MdocVerifier` rejects a document without device authentication, and any document when you pass no transcript. To check an issued document that is not a presentation, set `VerifyDeviceSignature` to `false`. The result then does not prove who holds the document, and `DeviceSignatureValid` is `false`.
+
 ### Device binding
 
 The device key in MSO restricts presentation to the legitimate holder:
@@ -664,10 +670,12 @@ The device key in MSO restricts presentation to the legitimate holder:
 ```text
 MSO.deviceKeyInfo.deviceKey = holder's public key
 
-// During presentation, holder proves possession by:
-// 1. Creating DeviceSigned with signature using device private key
-// 2. Or through session transcript binding in OID4VP
+// During presentation, the holder proves possession of the private key with one of:
+// 1. DeviceSignature: a signature over the session transcript
+// 2. DeviceMac: a MAC with a key derived from the device key and the reader's key
 ```
+
+`MdocIssuer` writes only the public part of the device key to the MSO, even if the `CoseKey` it receives includes the private part.
 
 ### Revocation checks
 

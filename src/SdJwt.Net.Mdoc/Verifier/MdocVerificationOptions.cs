@@ -23,7 +23,10 @@ public class MdocVerificationOptions
     public bool VerifyValidity { get; set; } = true;
 
     /// <summary>
-    /// Whether to verify device signature.
+    /// Whether to verify device authentication (<c>DeviceSignature</c> or <c>DeviceMac</c>).
+    /// When enabled, a document without device authentication is rejected, and so is any document
+    /// verified without a session transcript. Disable it only to check an issued document that is
+    /// not a presentation: the result then does not prove who holds the document.
     /// </summary>
     public bool VerifyDeviceSignature { get; set; } = true;
 

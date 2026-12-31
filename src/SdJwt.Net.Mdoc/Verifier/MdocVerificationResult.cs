@@ -24,9 +24,13 @@ public class MdocVerificationResult
     }
 
     /// <summary>
-    /// Whether the device signature was valid (if present).
+    /// Whether the device authentication (<c>DeviceSignature</c> or <c>DeviceMac</c>) was checked and is valid.
+    /// <c>false</c> when it was not checked, including when <see cref="MdocVerificationOptions.VerifyDeviceSignature"/> is disabled.
     /// </summary>
-    public bool DeviceSignatureValid { get; set; } = true;
+    public bool DeviceSignatureValid
+    {
+        get; set;
+    }
 
     /// <summary>
     /// Whether all value digests matched.
@@ -84,6 +88,7 @@ public class MdocVerificationResult
         {
             IsValid = true,
             IssuerSignatureValid = true,
+            DeviceSignatureValid = true,
             DigestsValid = true,
             ValidityPeriodValid = true
         };

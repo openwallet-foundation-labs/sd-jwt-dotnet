@@ -246,6 +246,30 @@ var validator = new VpTokenValidator(keyProvider, useSdJwtVcValidation: true);
 // - Collision-resistant names are validated
 ```
 
+#### **mdoc Format Validation**
+
+`MsoMdocVpFormatValidator` checks that the device signature covers your request, so give it the values you sent:
+
+```csharp
+var validator = new MsoMdocVpFormatValidator(new MdocVerifier(new MdocVerificationOptions
+{
+    TrustedIssuers = { issuerRootCertificate }
+}));
+
+var result = await validator.ValidateAsync(presentation, credentialQuery, new VpFormatValidationContext
+{
+    ExpectedClientId = request.ClientId,
+    ExpectedNonce = request.Nonce,
+    ExpectedResponseUri = request.ResponseUri,
+    MdocGeneratedNonce = mdocGeneratedNonce // Sent by the wallet, or null
+});
+```
+
+-   For the Digital Credentials API, set `ExpectedOrigin` instead of `ExpectedResponseUri`.
+-   A presentation without a device signature is rejected, and so is any presentation if one of these request values is missing.
+-   To accept a credential without holder binding, set `RequireCryptographicHolderBinding` to `false` and give the validator an `MdocVerifier` with `VerifyDeviceSignature` set to `false`. Such a presentation can be replayed.
+-   Test with the wallets you need to support. `SdJwt.Net.Mdoc` does not yet use the device signature format of ISO 18013-5 or the handover structures of OpenID4VP 1.0, so it rejects presentations from wallets that follow them.
+
 ### Testing/Development Mode
 
 For testing or development, use relaxed validation:

@@ -67,7 +67,7 @@ public class MdocIssuerBuilder
     /// <summary>
     /// Sets the device key for holder binding.
     /// </summary>
-    /// <param name="deviceKey">The device's public key.</param>
+    /// <param name="deviceKey">The device's public key. If it includes the private key, only the public part is issued.</param>
     /// <returns>The builder for chaining.</returns>
     public MdocIssuerBuilder WithDeviceKey(CoseKey deviceKey)
     {

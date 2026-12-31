@@ -113,6 +113,26 @@ else
 }
 ```
 
+### Device Authentication
+
+A device signature proves that the presenter holds the device key, and binds the presentation to your request. By default, `MdocVerifier` rejects a document that has no device authentication, and any document when you pass no session transcript:
+
+```csharp
+var verifier = new MdocVerifier(new MdocVerificationOptions
+{
+    TrustedIssuers = { issuerRootCertificate }
+});
+
+// Build the transcript from the values of your own request, not from values in the response.
+// Only the mdoc-generated nonce comes from the wallet.
+var sessionTranscript = SessionTranscript.ForOpenId4Vp(clientId, nonce, mdocGeneratedNonce, responseUri);
+var results = verifier.Verify(deviceResponse, sessionTranscript);
+```
+
+-   `DeviceSignatureValid` is `true` only if device authentication was checked and is valid.
+-   A document that comes straight from the issuer has no device authentication. To check one, for example when a wallet receives it, set `VerifyDeviceSignature` to `false`. Never do this for a presentation: the result does not prove who holds the document.
+-   The MSO contains only the public part of the device key, even if the key you pass to `WithDeviceKey` includes the private part. `CoseKey.FromECDsa` copies the private key, so a wallet must call `GetPublicKey()` before it sends the key to an issuer.
+
 ### Revocation with a Token Status List
 
 An issuer can add a status reference to the MSO, and a verifier can use it to reject a revoked mdoc. `SdJwt.Net.Mdoc` carries the reference as CBOR bytes and does not depend on a status mechanism. This example uses `SdJwt.Net.StatusList` with a list in CWT format.

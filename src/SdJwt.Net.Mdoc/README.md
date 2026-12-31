@@ -113,6 +113,81 @@ else
 }
 ```
 
+### Revocation with a Token Status List
+
+An issuer can add a status reference to the MSO, and a verifier can use it to reject a revoked mdoc. `SdJwt.Net.Mdoc` carries the reference as CBOR bytes and does not depend on a status mechanism. This example uses `SdJwt.Net.StatusList` with a list in CWT format.
+
+```csharp
+using SdJwt.Net.StatusList.Models;
+
+// Issuer: point the mdoc to its entry in the status list
+var status = new StatusClaim
+{
+    StatusList = new StatusListReference { Index = 42, Uri = "https://issuer.example.com/status/1" }
+};
+
+var document = await new MdocIssuerBuilder()
+    .WithDocType("org.iso.18013.5.1.mDL")
+    .WithIssuerKey(issuerKey)
+    .WithIssuerCertificate(issuerCertificate)
+    .WithDeviceKey(deviceKey)
+    .AddClaim("org.iso.18013.5.1", "family_name", "Doe")
+    .WithStatus(status.ToCbor())
+    .BuildAsync(new DefaultCoseCryptoProvider());
+```
+
+The verifier connects the two packages with a small provider:
+
+```csharp
+using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Mdoc.Verifier;
+using SdJwt.Net.StatusList.Models;
+using SdJwt.Net.StatusList.Verifier;
+
+public sealed class StatusListRevocationProvider(StatusListVerifier verifier, StatusListOptions options)
+    : IMdocRevocationProvider
+{
+    public async Task<bool> IsRevokedAsync(MdocRevocationContext context, CancellationToken cancellationToken = default)
+    {
+        // Return false here instead if your profile allows an mdoc without a status reference
+        if (context.Status == null)
+            throw new InvalidOperationException("The mdoc has no status reference.");
+
+        var result = await verifier.CheckStatusAsync(
+            StatusClaim.FromCbor(context.Status),
+            _ => throw new SecurityTokenException("Set CwtSigningKeyResolver to resolve the signing key."),
+            options);
+        return !result.IsValid;
+    }
+}
+```
+
+```csharp
+var statusOptions = new StatusListOptions
+{
+    EnableStatusChecking = true,
+    TokenFormat = StatusListTokenFormat.Cwt,
+    // An mdoc has no issuer identifier to compare, so trust comes from the certificate chain.
+    // X5cIssuerSigningKeyResolver is in SdJwt.Net.Vc. Give it the roots you trust for status lists.
+    ValidateStatusListIssuer = false,
+    CwtSigningKeyResolver = context => Task.FromResult(x5cResolver.ResolveSigningKey(context.CertificateChain))
+};
+
+var verifier = new MdocVerifier(new MdocVerificationOptions
+{
+    TrustedIssuers = { issuerRootCertificate },
+    VerifyRevocation = true,
+    RevocationProvider = new StatusListRevocationProvider(statusVerifier, statusOptions)
+});
+
+var result = verifier.VerifyDocument(document, sessionTranscript);
+```
+
+-   A check that cannot be completed never counts as valid. If the provider throws, or none is configured, `IsValid` and `RevocationCheckPassed` are `false`.
+-   Keep `VerifyCertificateChain` on. Otherwise anyone can sign an mdoc that makes your verifier fetch a URI of their choice.
+-   Existing providers that implement `IsRevokedAsync(issuerCertificate, docType)` still work, but they cannot tell which credential to check.
+-   `MobileSecurityObject.Status` also keeps other mechanisms, such as the ISO `identifier_list`, but this package does not evaluate them. `StatusClaim.FromCbor` rejects a status that has no `status_list`.
+
 ### Selective Disclosure with mdoc
 
 ```csharp
@@ -278,7 +353,7 @@ var haipMdl = await haipIssuer.IssueAsync(mdlClaims);
 -   **Session Transcript**: Prevents replay attacks in proximity scenarios
 -   **Reader Authentication**: Validates reader certificate and permissions
 -   **Age Verification**: Privacy-preserving age-over-X derived attributes
--   **Revocation**: Integration with Status List for credential lifecycle management
+-   **Revocation**: Status reference in the MSO and a provider interface for checking it, for example against a Token Status List
 
 ### Privacy Features
 
@@ -368,6 +443,8 @@ Console.WriteLine($"Issued {issuedDocs.Count} documents");
 This package implements:
 
 -   [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) - Mobile driving licence (mDL)
+-   ISO/IEC 18013-5 second edition - Optional `status` element of the MSO only
+-   [RFC 10100](https://www.rfc-editor.org/rfc/rfc10100) - Encoding of the status reference (Section 6.3)
 -   [ISO/IEC 18013-7](https://www.iso.org/standard/82772.html) - mDL add-on functions
 -   [RFC 8949](https://datatracker.ietf.org/doc/html/rfc8949) - CBOR
 -   [RFC 9052](https://datatracker.ietf.org/doc/html/rfc9052) - COSE
@@ -377,6 +454,7 @@ This package implements:
 ## Related Packages
 
 -   [SdJwt.Net](../SdJwt.Net/) - Core SD-JWT implementation (alternative format)
+-   [SdJwt.Net.StatusList](../SdJwt.Net.StatusList/) - Token Status Lists for revocation
 -   [SdJwt.Net.Oid4Vci](../SdJwt.Net.Oid4Vci/) - Credential issuance protocol
 -   [SdJwt.Net.Oid4Vp](../SdJwt.Net.Oid4Vp/) - Presentation protocol
 -   [SdJwt.Net.HAIP](../SdJwt.Net.HAIP/) - High Assurance security levels

@@ -51,6 +51,7 @@ public class MdocVerificationResult
 
     /// <summary>
     /// Whether the MSO revocation check passed (not revoked).
+    /// <c>false</c> when the check could not be completed.
     /// Defaults to <c>true</c> when revocation checking is not enabled.
     /// </summary>
     public bool RevocationCheckPassed { get; set; } = true;

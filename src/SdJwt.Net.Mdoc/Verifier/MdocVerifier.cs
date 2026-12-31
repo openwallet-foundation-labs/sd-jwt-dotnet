@@ -149,21 +149,40 @@ public class MdocVerifier
         // Verify MSO revocation status if enabled
         if (_options.VerifyRevocation)
         {
+            // Stays false unless the provider completes the check and reports the mdoc as not revoked
+            result.RevocationCheckPassed = false;
+
             if (_options.RevocationProvider == null)
             {
                 result.Errors.Add("Revocation checking is enabled but no RevocationProvider is configured.");
                 return result;
             }
 
-            var isRevoked = _options.RevocationProvider
-                .IsRevokedAsync(GetIssuerCertificateBytes(document), document.DocType)
-                .GetAwaiter().GetResult();
-            result.RevocationCheckPassed = !isRevoked;
-            if (isRevoked)
+            bool isRevoked;
+            try
             {
-                result.Errors.Add("MSO revocation check failed: credential has been revoked.");
+                isRevoked = _options.RevocationProvider
+                    .IsRevokedAsync(new MdocRevocationContext
+                    {
+                        IssuerCertificate = GetIssuerCertificateBytes(document),
+                        DocType = document.DocType,
+                        Status = result.MobileSecurityObject.Status
+                    })
+                    .GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                result.Errors.Add($"MSO revocation check could not be completed: {ex.Message}");
                 return result;
             }
+
+            if (isRevoked)
+            {
+                result.Errors.Add("MSO revocation check failed: credential has been revoked or suspended.");
+                return result;
+            }
+
+            result.RevocationCheckPassed = true;
         }
 
         // Extract verified claims

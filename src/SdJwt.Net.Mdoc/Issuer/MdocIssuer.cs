@@ -101,7 +101,8 @@ public class MdocIssuer
                 ValidFrom = _options.ValidFrom,
                 ValidUntil = _options.ValidUntil,
                 ExpectedUpdate = _options.ExpectedUpdate
-            }
+            },
+            Status = _options.Status
         };
 
         // Add device key if provided

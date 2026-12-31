@@ -115,7 +115,6 @@ Phase 1 is useful by itself and carries little risk. Decide on Phases 2 and 3 on
 - `IStatusListStorage` has no implementation in `src`.
 - There is no index allocator or audit event.
 - `ReinstateTokensAsync` also reinstates revoked tokens. The lifecycle manager must limit it to suspended ones.
-- `SdJwt.Net.Mdoc` does not read or write the status element of an mdoc, so mdoc issuers cannot use status lists end to end yet.
 
 ## Alternatives considered
 

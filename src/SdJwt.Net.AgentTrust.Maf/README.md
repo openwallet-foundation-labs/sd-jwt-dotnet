@@ -1,6 +1,8 @@
 # SdJwt.Net.AgentTrust.Maf
 
-Framework-neutral middleware for adding Agent Trust capability tokens to agent tool calls. This package does not reference the Microsoft Agent Framework or MCP SDKs.
+Framework-neutral middleware that adds Agent Trust capability tokens to agent tool calls. This package does not reference the Microsoft Agent Framework or MCP SDKs.
+
+> Preview. APIs may change between releases.
 
 ## Install
 
@@ -10,47 +12,43 @@ dotnet add package SdJwt.Net.AgentTrust.Maf
 
 ## What This Package Provides
 
--   `AgentTrustMiddleware` for policy-aware token minting in function/tool calls.
--   `McpTrustAdapter` for minting capability tokens per MCP tool invocation.
--   `AgentTrustMiddlewareOptions` to configure agent identity, audience mapping, and failure mode.
--   `FunctionCallContext` and `IAgentBuilder` abstractions for middleware integration.
--   DI helpers in `AgentTrustExtensions` (`AddAgentTrust`, `UseAgentTrust`).
+-   `AgentTrustMiddleware` evaluates policy and mints a token before each tool call.
+-   `McpTrustAdapter` mints a token for a single tool call when you do not have a pipeline.
+-   `IAgentBuilder` and `FunctionCallContext` are the types you implement or fill in to connect your agent framework.
+-   `AddAgentTrust` and `UseAgentTrust` register the services and the middleware.
 
-## MCP Adapter Example
+## Adapter Example
 
 ```csharp
 using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Maf;
 using SdJwt.Net.AgentTrust.Policy;
-using System.Security.Cryptography;
 
-var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
-var nonceStore = new MemoryNonceStore();
-var issuer = new CapabilityTokenIssuer(key, SecurityAlgorithms.HmacSha256, nonceStore);
-var policy = new DefaultPolicyEngine(new PolicyBuilder().Allow("*", "sql", "Read").Build());
+var tokenIssuer = new CapabilityTokenIssuer(signingKey, SecurityAlgorithms.EcdsaSha256, new MemoryNonceStore());
+var policy = new DefaultPolicyEngine(new PolicyBuilder().Allow("agent://assistant-1", "sql", "Read").Build());
 
 var adapter = new McpTrustAdapter(
-    issuer,
+    tokenIssuer,
     policy,
     "agent://assistant-1",
-    new Dictionary<string, string> { ["sql"] = "https://sql.tools.internal" });
+    toolAudienceMapping: new Dictionary<string, string> { ["sql"] = "https://sql.tools.example.com" },
+    toolActionMapping: new Dictionary<string, string> { ["sql"] = "Read" });
 
 var token = await adapter.MintForToolCallAsync(
     "sql",
-    new Dictionary<string, object> { ["action"] = "Read" },
     new CapabilityContext { CorrelationId = Guid.NewGuid().ToString("N") });
 ```
 
 ## Middleware Behavior
 
--   Evaluates policy before minting a token.
--   Maps tool name to audience using `ToolAudienceMapping`.
--   Writes minted token to call metadata as `<prefix> <token>` under `TokenHeaderName`.
--   Supports fail-closed (`FailOnMintError = true`) and fail-open execution.
+-   `ToolActionMapping` states what each tool does. For a tool that is not listed, the middleware uses `FunctionCallContext.ActionName`, so do not fill that from anything the model controls.
+-   A call that policy denies, or for which no token can be minted, is not made. There is no fail-open option.
+-   The token is written to the call metadata as `<prefix> <token>` under `TokenHeaderName`. A token left over from an earlier attempt is removed first.
+-   `AddAgentTrust` denies every call until you set `PolicyEngineType` or register an `IPolicyEngine`. A type that you set there replaces an earlier registration.
 
 ## Related Packages
 
 -   `SdJwt.Net.AgentTrust.Core`
 -   `SdJwt.Net.AgentTrust.Policy`
--   `SdJwt.Net.AgentTrust.AspNetCore`
+-   `SdJwt.Net.AgentTrust.Mcp`

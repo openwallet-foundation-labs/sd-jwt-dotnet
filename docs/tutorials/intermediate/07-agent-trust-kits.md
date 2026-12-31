@@ -72,37 +72,45 @@ using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Maf;
 using System.Security.Cryptography;
 
-var signingKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
-var nonceStore = new MemoryNonceStore();
+var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+var signingKey = new ECDsaSecurityKey(ecdsa) { KeyId = "finance-eu-1" };
 var issuer = new CapabilityTokenIssuer(
     signingKey,
-    SecurityAlgorithms.HmacSha256,
-    nonceStore);
+    SecurityAlgorithms.EcdsaSha256,
+    new MemoryNonceStore());
 
 var adapter = new McpTrustAdapter(
     issuer,
     policyEngine,
     "agent://finance-eu",
-    new Dictionary<string, string> { ["billing"] = "https://tools.example.com" });
+    toolAudienceMapping: new Dictionary<string, string> { ["billing"] = "https://tools.example.com" },
+    toolActionMapping: new Dictionary<string, string> { ["billing"] = "Read" });
 
 var tokenResult = await adapter.MintForToolCallAsync(
     "billing",
-    new Dictionary<string, object> { ["action"] = "Read" },
     new CapabilityContext { CorrelationId = Guid.NewGuid().ToString("N") });
 ```
 
+The two mappings state who each tool belongs to and what it does. A tool that is missing from either one is not called.
+
 ## Step 4: Verify in ASP.NET Core tool API
+
+The tool API needs only the public key:
 
 ```csharp
 using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.AspNetCore;
+using SdJwt.Net.AgentTrust.Policy;
 
+var publicKey = new ECDsaSecurityKey(ECDsa.Create(ecdsa.ExportParameters(false))) { KeyId = "finance-eu-1" };
+
+builder.Services.AddSingleton<IPolicyEngine>(policyEngine);
 builder.Services.AddAgentTrustVerification(options =>
 {
     options.Audience = "https://tools.example.com";
     options.TrustedIssuers = new Dictionary<string, SecurityKey>
     {
-        ["agent://finance-eu"] = signingKey
+        ["agent://finance-eu"] = publicKey
     };
 });
 
@@ -127,9 +135,9 @@ Authorization: Bearer <tokenResult.Token>
 
 ## Demo vs production
 
-Use asymmetric keys (ECDSA P-256) for capability tokens in production. Symmetric keys are acceptable for development but do not provide non-repudiation.
+This tutorial keeps the signing key and the replay store in memory. In production, hold the key in a KMS or HSM, register an `INonceStore` on shared storage, and write receipts to durable storage.
 
-Set `AllowedAlgorithms` and the other checks explicitly. `AgentTrustSecurityMode` is only a label and does not turn on any check.
+Set `options.SecurityMode` to `Enterprise` for actions that change data. It requires proof of possession and request binding.
 
 ## Common mistakes
 
@@ -140,15 +148,15 @@ Set `AllowedAlgorithms` and the other checks explicitly. `AgentTrustSecurityMode
 
 ```bash
 cd samples/SdJwt.Net.Samples
-dotnet run -- 2.7
+dotnet run -- 2.6
 ```
 
 ## Troubleshooting
 
-1. `401 Unauthorized`: missing or malformed header/token.
-2. `403 Forbidden`: token invalid, expired, or policy denied.
-3. Replay rejection: same token reused with replay prevention enabled.
-4. Audience mismatch: `aud` does not equal configured `options.Audience`.
+1. `401 Unauthorized`: the token is missing, expired, already used, signed by an untrusted key, or for a different audience. The `WWW-Authenticate` header and the server log give the reason.
+2. `403 Forbidden`: the token is valid, but the policy or the `RequireCapability` attribute does not allow the request.
+3. Every request is denied: check that an `IPolicyEngine` is registered.
+4. `503 Service Unavailable`: the key resolver, replay store, or policy engine could not be reached.
 
 ## Next steps
 
@@ -160,9 +168,9 @@ dotnet run -- 2.7
 
 After completing this tutorial, explore the extended Agent Trust ecosystem:
 
-| Package                              | What it adds                                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `SdJwt.Net.AgentTrust.OpenTelemetry` | Metric definitions and a `TelemetryReceiptWriter` that records policy decisions                              |
-| `SdJwt.Net.AgentTrust.Policy.Opa`    | Externalize policy to Open Policy Agent via HTTP; fail-closed by default                                     |
-| `SdJwt.Net.AgentTrust.Mcp`           | `McpClientTrustInterceptor` mints tokens for MCP tool calls; `McpServerTrustGuard` verifies them             |
-| `SdJwt.Net.AgentTrust.A2A`           | `A2ADelegationIssuer` mints depth-limited delegated tokens; `AttenuationValidator` compares parent and child |
+| Package                              | What it adds                                                                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `SdJwt.Net.AgentTrust.OpenTelemetry` | Connects the built-in metrics and traces to OpenTelemetry                                                      |
+| `SdJwt.Net.AgentTrust.Policy.Opa`    | Externalize policy to Open Policy Agent via HTTP; always fails closed                                          |
+| `SdJwt.Net.AgentTrust.Mcp`           | `McpClientTrustInterceptor` mints tokens for MCP tool calls; `McpServerTrustGuard` verifies them               |
+| `SdJwt.Net.AgentTrust.A2A`           | `A2ADelegationIssuer` mints narrower tokens from a parent; `DelegationChainValidator` verifies the whole chain |

@@ -59,70 +59,67 @@ IPolicyEngine policyEngine = new DefaultPolicyEngine(rules);
 
 ## 2. Mint tokens in the agent runtime
 
+Each agent signs with its own private key. Only the public key goes to the tool API.
+
 ```csharp
 using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.Core;
 using SdJwt.Net.AgentTrust.Maf;
 using System.Security.Cryptography;
 
-// Demo only: symmetric key for local testing.
-// For production, use asymmetric keys (e.g. ECDsa P-256) so verifiers
-// never need access to the signing secret.
-var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
-var nonceStore = new MemoryNonceStore();
-var issuer = new CapabilityTokenIssuer(key, SecurityAlgorithms.HmacSha256, nonceStore);
+// Demo only: load the key from a KMS or HSM in production.
+var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+var signingKey = new ECDsaSecurityKey(ecdsa) { KeyId = "ops-eu-2026" };
+var issuer = new CapabilityTokenIssuer(signingKey, SecurityAlgorithms.EcdsaSha256, new MemoryNonceStore());
 
 var adapter = new McpTrustAdapter(
     issuer,
     policyEngine,
     "agent://ops-eu",
-    new Dictionary<string, string> { ["payments"] = "https://tools.example.com" });
+    toolAudienceMapping: new Dictionary<string, string> { ["payments"] = "https://tools.example.com" },
+    toolActionMapping: new Dictionary<string, string> { ["payments"] = "Read" });
 
 var tokenResult = await adapter.MintForToolCallAsync(
     toolName: "payments",
-    arguments: new Dictionary<string, object> { ["action"] = "Read" },
     context: new CapabilityContext { CorrelationId = Guid.NewGuid().ToString("N") });
 ```
 
-Use `tokenResult.Token` in the outbound tool call header:
+The action comes from your mapping, never from the tool arguments, because the model controls those. The adapter throws `AgentTrustPolicyDeniedException` when policy denies the call.
 
-- Header: `Authorization`
-- Value: `Bearer <token>`
+Send `tokenResult.Token` as `Authorization: Bearer <token>`.
 
 ---
 
 ## 3. Verify tokens in ASP.NET Core tool API
 
 ```csharp
-using Microsoft.IdentityModel.Tokens;
 using SdJwt.Net.AgentTrust.AspNetCore;
 using SdJwt.Net.AgentTrust.Policy;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
-builder.Services.AddAuthorizationBuilder()
-    .AddAgentTrustPolicy("payments.read", "payments", "Read");
-
+builder.Services.AddSingleton<IPolicyEngine>(policyEngine);
+builder.Services.AddAgentTrustJwks(new Dictionary<string, string>
+{
+    ["agent://ops-eu"] = "https://ops-eu.example.com/.well-known/jwks.json"
+});
 builder.Services.AddAgentTrustVerification(options =>
 {
     options.Audience = "https://tools.example.com";
-    options.TrustedIssuers = new Dictionary<string, SecurityKey>
-    {
-        ["agent://ops-eu"] = signingKey
-    };
+    options.PublicOrigin = "https://tools.example.com";
 });
 
 var app = builder.Build();
 app.UseAgentTrustVerification();
-app.UseAuthorization();
 app.MapControllers();
 app.Run();
 ```
 
+To configure keys directly instead of loading them from a JWKS endpoint, set `options.TrustedIssuers`. Without a registered `IPolicyEngine`, every request is denied.
+
 Controller example:
 
 ```csharp
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SdJwt.Net.AgentTrust.AspNetCore;
 
@@ -131,7 +128,6 @@ using SdJwt.Net.AgentTrust.AspNetCore;
 public sealed class PaymentsController : ControllerBase
 {
     [HttpGet("{id}")]
-    [Authorize(Policy = "payments.read")]
     [RequireCapability("payments", "Read")]
     public IActionResult GetPayment(string id)
     {
@@ -142,15 +138,20 @@ public sealed class PaymentsController : ControllerBase
 }
 ```
 
+If you prefer named authorization policies, register one with `AddAuthorizationBuilder().AddAgentTrustPolicy("payments.read", "payments", "Read")`, and call `app.UseAuthorization()` after `app.UseAgentTrustVerification()`.
+
+The middleware returns 401 for a missing or invalid token and 403 when the token or policy does not allow the request. See [the full status table](../concepts/agent-trust-aspnetcore.md#responses).
+
 ---
 
 ## 4. Production hardening checklist
 
-1. Replace in-memory key and nonce stores with production implementations.
-2. Use short token lifetime and fail-closed behavior for privileged operations.
-3. Persist audit receipts for allow/deny decisions.
-4. Maintain strict audience mapping per tool/service.
-5. Add policy tests for every high-risk tool action.
+1. Use an asymmetric key per agent, held in a KMS or HSM.
+2. Register an `INonceStore` on shared storage. `TryMarkAsUsedAsync` must check and record in one atomic step.
+3. Register an `IReceiptWriter` that writes to durable, append-only storage.
+4. Set `SecurityMode` to `Enterprise` or `Regulated` for actions that change data.
+5. Give each tool or service its own audience.
+6. Test the policy for every high-risk tool action.
 
 ---
 
@@ -165,8 +166,8 @@ using SdJwt.Net.AgentTrust.OpenTelemetry;
 builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics.AddAgentTrustInstrumentation());
 
-// Use TelemetryReceiptWriter instead of LoggingReceiptWriter
-builder.Services.AddSingleton<IReceiptWriter, TelemetryReceiptWriter>();
+// Optional: also count the receipts that were written or that failed
+builder.Services.AddAgentTrustReceiptWriter<LoggingReceiptWriter>();
 ```
 
 Defined metrics:
@@ -185,7 +186,7 @@ Defined metrics:
 | `agent_trust.mint.duration`          | Histogram | Token minting latency        |
 | `agent_trust.verify.duration`        | Histogram | Token verification latency   |
 
-`TelemetryReceiptWriter` records `agent_trust.policy.evaluated` and `agent_trust.policy.denials`. The other instruments are defined, but no package records them. Call the `AgentTrustMetrics.Record*` methods from your own code if you need them.
+The Core and Policy packages record these metrics when tokens are minted, verified, and evaluated. Only `agent_trust.receipt.written` needs `TelemetryReceiptWriter`.
 
 Distributed tracing activities are available via `AgentTrustActivitySource`.
 
@@ -203,73 +204,105 @@ builder.Services.AddAgentTrustOpaPolicy(options =>
     options.BaseUrl = "http://localhost:8181";
     options.PolicyPath = "/v1/data/agenttrust/allow";
     options.Timeout = TimeSpan.FromSeconds(5);
-    options.DenyOnError = true; // fail-closed
 });
 ```
 
-The `OpaHttpPolicyEngine` implements `IPolicyEngine` and sends `PolicyRequest` as JSON to OPA, mapping the response to `PolicyDecision`.
+The `OpaHttpPolicyEngine` implements `IPolicyEngine` and sends the `PolicyRequest` to OPA as JSON. The rule can return a boolean, or an object with `allow` and optional constraints. An error, a timeout, or an undefined rule denies the request.
 
 ---
 
 ## 7. MCP protocol trust
 
-Secure MCP tool calls with capability tokens:
+These types do not depend on the MCP C# SDK. Call the interceptor before you send a tool call, and the guard before you run a tool:
 
 ```csharp
 using SdJwt.Net.AgentTrust.Mcp;
 
-// Client side - attach tokens to outgoing tool calls
+// Client side
 builder.Services.AddMcpClientTrust(options =>
 {
-    options.AgentId = "agent-billing-001";
+    options.AgentId = "agent://billing-1";
     options.ToolAudienceMapping = new Dictionary<string, string>
     {
-        ["calculate_invoice"] = "https://billing.example.com",
-        ["send_email"] = "https://email.example.com"
+        ["calculate_invoice"] = "https://billing.example.com"
     };
+    options.ToolActionMapping = new Dictionary<string, string>
+    {
+        ["calculate_invoice"] = "Read"
+    };
+    options.BindArguments = true;
 });
 
-// Server side - verify tokens on incoming tool executions
+// Server side
 builder.Services.AddMcpServerTrust(options =>
 {
     options.Audience = "https://billing.example.com";
     options.TrustedIssuers = new Dictionary<string, SecurityKey>
     {
-        ["https://agents.example.com"] = issuerKey
+        ["agent://billing-1"] = agentPublicKey
     };
+    options.ToolActionMapping = new Dictionary<string, string>
+    {
+        ["calculate_invoice"] = "Read"
+    };
+    options.RequireRequestBinding = true;
 });
 ```
+
+Before the tool runs, pass the guard the call that the server is about to make:
+
+```csharp
+var decision = await guard.VerifyToolCallAsync(new McpToolCallRequest
+{
+    ToolName = toolName,
+    Token = token,
+    Arguments = arguments,
+    Resource = resource // What the call reads or changes. Null when the tool has no resources.
+});
+```
+
+Send the capability token in its own header, `X-Agent-Trust-Token` by default. MCP uses the `Authorization` header for the OAuth access token.
 
 ---
 
 ## 8. Agent-to-agent delegation
 
-Register the delegation services and set the maximum depth:
-
 ```csharp
 using SdJwt.Net.AgentTrust.A2A;
 
-builder.Services.AddAgentTrustA2A(maxDelegationDepth: 3);
+builder.Services.AddAgentTrustA2A(maxDelegationDepth: 3, trustedRoots: ["agent://orchestrator"]);
 ```
 
-`A2ADelegationIssuer` mints delegated tokens after a policy check and a depth check. It does not compare the child with its parent, so call `AttenuationValidator.Validate(parent, child)` first. Chains of two or more tokens cannot be verified yet. See [Agent-to-Agent Delegation](../concepts/agent-trust-a2a.md).
+- The delegating agent calls `A2ADelegationIssuer.DelegateAsync` with the tokens that gave it its authority. The issuer refuses to mint a token that exceeds them.
+- `trustedRoots` lists the issuers that may start a chain. Without it, any trusted agent can. `Enterprise` and `Regulated` modes require it.
+- The tool calls `DelegationChainValidator.ValidateChainAsync` with the whole chain, from the root token to the last one.
+
+The HTTP middleware and the MCP guard accept a single token, so call the validator yourself for delegated calls. The [MCP demo server](https://github.com/openwallet-foundation-labs/sd-jwt-dotnet/blob/main/samples/McpTrustDemo/McpTrustDemo.Server/Program.cs) shows how. See also [Agent-to-Agent Delegation](../concepts/agent-trust-a2a.md).
 
 ---
 
 ## 9. Security modes
 
-`AgentTrustSecurityMode` has four values: `Demo`, `Pilot`, `Enterprise`, and `Regulated`. The value is a label. The verifier copies it to the result and does not change any check because of it.
+`AgentTrustSecurityMode` sets the minimum controls. Options can add controls but cannot remove one that the mode requires.
 
-Set each control on `AgentTrustVerificationContext`:
+| Mode              | Minimum controls                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Demo`            | None beyond the configured options                                                                                                 |
+| `Pilot` (default) | None beyond the configured options                                                                                                 |
+| `Enterprise`      | Asymmetric signature, proof of possession, replay prevention, and request binding for MCP calls and HTTP requests that change data |
+| `Regulated`       | `Enterprise`, plus request binding for every request and a matching tool manifest hash                                             |
 
-| Option                     | Default                      | Effect                                               |
-| -------------------------- | ---------------------------- | ---------------------------------------------------- |
-| `AllowedAlgorithms`        | ES256/384/512, PS256/384/512 | Rejects other signing algorithms, including HS256    |
-| `EnforceReplayPrevention`  | `true`                       | Rejects a `jti` that was already used                |
-| `RequireProofOfPossession` | `false`                      | Requires a matching DPoP, mTLS, or key binding proof |
-| `RequireRequestBinding`    | `false`                      | Requires `req_bind` to match the actual request      |
+These options are available on the ASP.NET Core, MCP, and direct verification settings:
 
-The ASP.NET Core middleware and the MCP guard do not expose the last two options. Call `CapabilityTokenVerifier` directly if you need them.
+| Option                       | Default                      | Effect                                                  |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------- |
+| `AllowedAlgorithms`          | ES256/384/512, PS256/384/512 | Rejects other signing algorithms, including HS256       |
+| `EnforceReplayPrevention`    | `true`                       | Rejects a token that was already used                   |
+| `RequireProofOfPossession`   | `false`                      | Requires a matching DPoP, mTLS, or key binding proof    |
+| `RequireRequestBinding`      | `false`                      | Requires a token bound to the actual request            |
+| `RequireToolManifestBinding` | `false`                      | Requires the tool manifest hash that the server expects |
+
+A token that carries a request binding or sender constraint is always checked against it, even when the option is `false`.
 
 ---
 

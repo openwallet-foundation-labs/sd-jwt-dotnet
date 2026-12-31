@@ -24,7 +24,7 @@ Agent Trust uses short-lived, signed SD-JWT capability tokens to limit what an A
 | API key     | None          | None             | None                 | Minimal                                |
 | OAuth token | Broad scopes  | Limited          | None                 | Standard                               |
 | mTLS        | Identity only | None             | None                 | Transport                              |
-| Agent Trust | Per-action    | Issuance only    | Not yet              | Structured receipts, if stored durably |
+| Agent Trust | Per-action    | Verified chain   | Not yet              | Structured receipts, if stored durably |
 
 |            |                                                                                                                                                                                                                                                            |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,33 +66,33 @@ A typical deployment uses OAuth to authenticate the agent, then Agent Trust to c
 
 ## Threat Model
 
-| Threat                                | Control                                                                        |
-| ------------------------------------- | ------------------------------------------------------------------------------ |
-| Prompt injection triggers a tool call | Policy is evaluated before a capability token is minted                        |
-| Over-broad service account access     | Tokens are scoped to one tool, action, resource, audience, and lifetime        |
-| Replay of a captured token            | `jti`, nonce storage, short expiry, and optional sender constraints            |
-| Token misuse for different request    | Request binding (`req_bind`) ties the token to a specific HTTP method/URI/body |
-| Confused-deputy calls                 | `aud` binding and server-side capability validation                            |
-| Unbounded agent delegation            | Delegation depth limit when a delegated token is minted                        |
-| Privilege escalation via delegation   | `AttenuationValidator`, which your application must call                       |
-| Weak auditability                     | Structured, partitioned receipts and OpenTelemetry correlation                 |
+| Threat                                | Control                                                                     |
+| ------------------------------------- | --------------------------------------------------------------------------- |
+| Prompt injection triggers a tool call | Policy is evaluated before a capability token is minted                     |
+| Over-broad service account access     | Tokens are scoped to one tool, action, resource, audience, and lifetime     |
+| Replay of a captured token            | `jti`, nonce storage, short expiry, and optional sender constraints         |
+| Token misuse for different request    | Request binding (`req_bind`) ties the token to one HTTP request or MCP call |
+| Confused-deputy calls                 | `aud` binding and server-side capability validation                         |
+| Unbounded agent delegation            | Depth limit, checked when a token is minted and when the chain is verified  |
+| Privilege escalation via delegation   | A delegated token cannot exceed its parent, checked at both ends            |
+| Weak auditability                     | Structured, partitioned receipts and OpenTelemetry correlation              |
 
 ## Token Model
 
 An Agent Trust capability token is an SD-JWT minted for a specific action. The token is short-lived and contains only the claims needed by the target tool or agent. The canonical token type is `agent-cap+sd-jwt`.
 
-| Claim        | Type     | Purpose                                                                         |
-| ------------ | -------- | ------------------------------------------------------------------------------- |
-| `iss`        | Standard | Agent, service, or workload identity minting the capability                     |
-| `aud`        | Standard | Tool, API, MCP server, or downstream agent expected to verify it                |
-| `iat`        | Standard | Issued-at timestamp                                                             |
-| `exp`        | Standard | Short expiry, usually seconds to minutes                                        |
-| `jti`        | Standard | Unique token identifier for replay prevention                                   |
-| `cnf`        | Standard | Optional proof-of-possession binding for DPoP, mTLS, or similar keys            |
-| `cap`        | Profile  | Capability object with tool, toolId, action, resource, limits                   |
-| `ctx`        | Profile  | Correlation metadata: CorrelationId, WorkflowId, StepId, TenantId               |
-| `req_bind`   | Profile  | Request binding: HTTP method, URI, body hash (ties token to a specific request) |
-| `delegation` | Profile  | Delegation metadata: ParentTokenId, RootIssuer, Depth, MaxDepth                 |
+| Claim        | Type     | Purpose                                                                     |
+| ------------ | -------- | --------------------------------------------------------------------------- |
+| `iss`        | Standard | Agent, service, or workload identity minting the capability                 |
+| `aud`        | Standard | Tool, API, MCP server, or downstream agent expected to verify it            |
+| `iat`        | Standard | Issued-at timestamp                                                         |
+| `exp`        | Standard | Short expiry, usually seconds to minutes                                    |
+| `jti`        | Standard | Unique token identifier for replay prevention                               |
+| `cnf`        | Standard | Optional proof-of-possession binding for DPoP, mTLS, or similar keys        |
+| `cap`        | Profile  | Capability object with tool, toolId, action, resource, limits               |
+| `ctx`        | Profile  | Correlation metadata: CorrelationId, WorkflowId, StepId, TenantId           |
+| `req_bind`   | Profile  | Request binding: HTTP request or MCP tool call that the token is limited to |
+| `delegation` | Profile  | Link to the parent token: ID, hash, RootIssuer, Depth, MaxDepth             |
 
 ## Capability Claims
 
@@ -123,7 +123,7 @@ The `ctx` claim carries correlation metadata:
 }
 ```
 
-Receivers must verify the token before trusting any claim. Application code remains responsible for enforcing resource-specific limits that cannot be enforced by cryptography alone.
+Receivers must verify the token before trusting any claim. The verifier enforces `MaxInvocations` and `MaxPayloadBytes`. The tool must enforce `MaxResults` and compare `Resource` with the resource it returns.
 
 ## Key Binding and Proof-of-Possession
 
@@ -146,7 +146,7 @@ flowchart LR
     KB --> Verify
 ```
 
-Sender constraints are recommended for privileged actions and cross-boundary tool calls. The `IDpopProofValidator` and `IMtlsSenderConstraintValidator` interfaces provide extensible PoP validation.
+Sender constraints are recommended for privileged actions and cross-boundary tool calls. A token with a `cnf` claim is always rejected without a matching proof, even when proof of possession is optional.
 
 ## Nonce And Replay Protection
 
@@ -161,20 +161,18 @@ Default posture:
 
 ## Delegation Constraints
 
-Agent-to-agent delegation must preserve or narrow authority. A delegated capability must not exceed the original token's action, resource, audience, lifetime, or delegation depth.
-
-`AttenuationValidator` compares a parent and a child set of token options against these rules. No other component calls it, so your application must run it before it mints a delegated token:
+Agent-to-agent delegation must preserve or narrow authority. A delegated capability must not exceed its parent. `A2ADelegationIssuer` applies these rules before it mints a token, and `DelegationChainValidator` applies them again at the tool:
 
 ```mermaid
 flowchart TD
-    Parent[Parent Capability] --> Check1{Lifetime <= parent?}
+    Parent[Parent Capability] --> Check1{Expires no later than parent?}
     Check1 -->|Yes| Check2{Tool matches?}
-    Check1 -->|No| Reject[Reject: lifetime exceeded]
+    Check1 -->|No| Reject[Reject: expiry exceeds parent]
     Check2 -->|Yes| Check3{Action narrowed?}
     Check2 -->|No| Reject2[Reject: tool mismatch]
     Check3 -->|Yes| Check4{Resource narrowed?}
     Check3 -->|No| Reject3[Reject: action escalation]
-    Check4 -->|Yes| Check5{Depth < maxDepth?}
+    Check4 -->|Yes| Check5{Depth <= maxDepth?}
     Check4 -->|No| Reject4[Reject: resource escalation]
     Check5 -->|Yes| Check6{rootIssuer consistent?}
     Check5 -->|No| Reject5[Reject: depth exceeded]
@@ -200,8 +198,8 @@ For MCP tool calls:
 1. The client interceptor evaluates policy before the call.
 2. A capability token is minted for the requested tool/action.
 3. The token is attached using the deployment's chosen metadata or HTTP header convention.
-4. The server guard verifies signature, audience, expiry, replay status, and capability claims.
-5. The tool enforces application-level constraints and emits an audit receipt.
+4. The server guard verifies the token against the actual tool, action, and arguments, evaluates policy, and writes a receipt.
+5. The tool enforces application-level constraints.
 
 ## ASP.NET Core API Usage
 
@@ -219,7 +217,6 @@ Agent Trust receipts should include:
 - Correlation ID
 - Evaluation duration
 - Receipt partition key (tenantId, date, issuer)
-- Obligations (post-decision actions the caller must fulfill)
 
 Receipts should avoid raw sensitive payloads. Use hashes, references, or selective disclosure when the receiver does not need full context.
 
@@ -227,18 +224,16 @@ For the metric names and what records them, see [Agent Trust Operations](agent-t
 
 ## Security Modes
 
-`AgentTrustSecurityMode` has four values: `Demo`, `Pilot`, `Enterprise`, and `Regulated`. The value is a label. The verifier copies it to the result and does not change any check because of it.
+`AgentTrustSecurityMode` sets the minimum controls that the verifier applies. Options can add controls but cannot remove one that the mode requires.
 
-Set each control on `AgentTrustVerificationContext`:
+| Mode              | Minimum controls                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Demo`            | None beyond the configured options                                                                                                 |
+| `Pilot` (default) | None beyond the configured options                                                                                                 |
+| `Enterprise`      | Asymmetric signature, proof of possession, replay prevention, and request binding for MCP calls and HTTP requests that change data |
+| `Regulated`       | `Enterprise`, plus request binding for every request and a matching tool manifest hash                                             |
 
-| Option                     | Default                      | Effect                                               |
-| -------------------------- | ---------------------------- | ---------------------------------------------------- |
-| `AllowedAlgorithms`        | ES256/384/512, PS256/384/512 | Rejects other signing algorithms, including HS256    |
-| `EnforceReplayPrevention`  | `true`                       | Rejects a `jti` that was already used                |
-| `RequireProofOfPossession` | `false`                      | Requires a matching DPoP, mTLS, or key binding proof |
-| `RequireRequestBinding`    | `false`                      | Requires `req_bind` to match the actual request      |
-
-The ASP.NET Core middleware and the MCP guard do not expose the last two options. Call `CapabilityTokenVerifier` directly if you need them.
+See the [integration guide](../guides/agent-trust-integration.md#9-security-modes) for the individual options.
 
 ## Security Considerations
 
@@ -248,7 +243,7 @@ The ASP.NET Core middleware and the MCP guard do not expose the last two options
 - Use constant-time comparisons for sensitive token material.
 - Reject weak algorithms and follow the repository HAIP algorithm policy (ES256/384/512, PS256/384/512).
 - Use request binding (`req_bind`) to prevent token reuse across different requests.
-- Run `AttenuationValidator` before minting a delegated token. Multi-token delegation chains cannot be verified yet.
+- Send the full token chain for delegated calls and verify it with `DelegationChainValidator`.
 - Validate the deployment threat model before using these packages beyond evaluation or pilot environments.
 
 ## Standards Relationship

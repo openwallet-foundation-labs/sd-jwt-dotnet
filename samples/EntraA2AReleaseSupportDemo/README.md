@@ -45,7 +45,7 @@ flowchart LR
     subgraph Coordinator["ReleaseSupport.Coordinator<br/>Console App"]
         CoordAgent[Coordinator Agent]
         Policy[Policy Pre-flight]
-        CapIssuer[SD-JWT Delegation Issuer]
+        CapIssuer[Capability Token Issuer]
         A2AClient[A2A Client]
     end
 
@@ -91,7 +91,7 @@ sequenceDiagram
     participant U as Support User
     participant C as Coordinator
     participant P as Policy Engine
-    participant S as SD-JWT Delegation Issuer
+    participant S as Capability Token Issuer
     participant A as Investigator A2A Server
     participant G as GitHub API
     participant N as NuGet API
@@ -365,20 +365,20 @@ flowchart TD
     HasBearer -- Yes --> VerifySig[Verify SD-JWT signature]
 
     VerifySig --> CheckExpiry{Expired?}
-    CheckExpiry -- Yes --> Deny403B[403 Expired capability]
+    CheckExpiry -- Yes --> Deny401B[401 Expired capability]
     CheckExpiry -- No --> CheckAudience{Audience matches investigator?}
 
-    CheckAudience -- No --> Deny403C[403 Invalid audience]
+    CheckAudience -- No --> Deny401C[401 Invalid audience]
     CheckAudience -- Yes --> CheckIssuer{Issuer in TrustedIssuers?}
 
-    CheckIssuer -- No --> Deny403D[403 Untrusted issuer]
-    CheckIssuer -- Yes --> CheckReplay{JTI already used?}
+    CheckIssuer -- No --> Deny401D[401 Untrusted issuer]
+    CheckIssuer -- Yes --> PolicyEval{Policy engine allows action?}
 
-    CheckReplay -- Yes --> Deny403F[403 Replay detected]
-    CheckReplay -- No --> PolicyEval{Policy engine allows action?}
+    PolicyEval -- No --> Deny403[403 Action denied by policy]
+    PolicyEval -- Yes --> CheckReplay{Token already used?}
 
-    PolicyEval -- No --> Deny403G[403 Action denied by policy]
-    PolicyEval -- Yes --> WriteReceipt[Write audit receipt]
+    CheckReplay -- Yes --> Deny401F[401 Replay detected]
+    CheckReplay -- No --> WriteReceipt[Write audit receipt]
 
     WriteReceipt --> Allow[Allow investigation]
 ```
@@ -499,7 +499,7 @@ flowchart TD
 | Property               | Implementation                                                           |
 | ---------------------- | ------------------------------------------------------------------------ |
 | Scoped delegation      | Capability token contains tool, action, repository, package, and version |
-| Time-limited tokens    | 5-minute default lifetime                                                |
+| Time-limited tokens    | Short lifetime set by policy                                             |
 | Replay prevention      | Nonce store tracks used token IDs                                        |
 | Cryptographic identity | `iss` claim verified against `TrustedIssuers` signing keys               |
 | Policy enforcement     | Client-side pre-flight and server-side middleware evaluation             |
@@ -549,7 +549,6 @@ flowchart LR
 | ------------------------------------ | -------------------------------------------------------------------------- |
 | `SdJwt.Net.AgentTrust.Core`          | Token minting, verification, nonce store                                   |
 | `SdJwt.Net.AgentTrust.Policy`        | Rule-based policy engine                                                   |
-| `SdJwt.Net.AgentTrust.A2A`           | Delegation issuer with policy pre-flight                                   |
 | `SdJwt.Net.AgentTrust.AspNetCore`    | SDK middleware (`AddAgentTrustVerification` / `UseAgentTrustVerification`) |
 | `SdJwt.Net.AgentTrust.OpenTelemetry` | Tracing and metrics                                                        |
 

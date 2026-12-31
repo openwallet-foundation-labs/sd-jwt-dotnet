@@ -3,7 +3,7 @@
 |                    |                                                                                                                                                                                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Status**         | Proposed                                                                                                                                                                                            |
-| **Priority**       | P1 - Phase 1 should ship before any new Agent Trust feature                                                                                                                                         |
+| **Progress**       | Phase 1 is complete. Phases 2 to 5 are not started                                                                                                                                                  |
 | **Created**        | 2026-12-31                                                                                                                                                                                          |
 | **Package**        | `SdJwt.Net.AgentTrust.*`                                                                                                                                                                            |
 | **New package?**   | One: `SdJwt.Net.Delegation`. Four existing packages are retired or merged                                                                                                                           |
@@ -23,10 +23,10 @@ Stop building a general agent authorization framework. Build the one part that n
 
 ## Why change
 
-The current design has three structural problems:
+The design has three structural problems. The text below describes the packages before Phase 1.
 
 - **The token does not use SD-JWT features.** Capability tokens carry no selective disclosures, so they behave like ordinary JWTs with a different `typ`.
-- **Delegation is asserted, not proven.** A delegated token names a parent token ID. Nothing in it proves that the parent authorized the child.
+- **Delegation is asserted, not proven.** A delegated token names a parent token ID. Nothing in it proves that the parent authorized the child. Phase 1 corrected this with a project-specific chain of tokens. Phase 3 replaces that format with the standard one.
 - **The adapters do not connect to the real SDKs.** The MCP, Microsoft Agent Framework, and A2A packages do not reference the SDKs or protocol types that they are named after.
 
 The standards have also moved since the design was written:
@@ -129,7 +129,7 @@ Replace `AgentTrustSecurityMode` and its separate switches with named presets th
 | `AgentTrust.A2A`           | Retire, then publish an A2A extension specification | The A2A .NET SDK is still a prerelease                                      |
 | `AgentTrust.Maf`           | Retire                                              | An agent's MCP calls go through the MCP package                             |
 
-Also remove the Core interfaces and models that have no implementation or caller: capability authority, introspection, replay store, revocation store, tool registry, workload identity, receipt signer, request canonicalizer, and approval evidence. Add each one back when working code needs it.
+Phase 1 already removed the Core interfaces and models that had no implementation or caller, such as the capability authority, introspection, tool registry, workload identity, and receipt signer. Add each one back when working code needs it.
 
 ## Plan
 
@@ -141,7 +141,7 @@ Also remove the Core interfaces and models that have no implementation or caller
 | 4. Integrate  | New Core profile, ASP.NET Core handler, and MCP filters              | An end-to-end sample runs a delegated call against an MCP SDK server                            |
 | 5. Contribute | A2A extension specification and feedback on the draft                | An issue is filed for each ambiguity found in the draft                                         |
 
-Phase 1 does not depend on the rest and is worth doing even if this proposal is rejected.
+Phase 1 does not depend on the rest. It is complete, and it stands even if this proposal is rejected.
 
 ## Risks
 

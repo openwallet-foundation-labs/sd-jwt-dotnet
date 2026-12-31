@@ -166,17 +166,17 @@ Design reference: [EUDIW concepts](concepts/eudiw.md)
 
 Observability, external policy engines, MCP protocol integration, and agent-to-agent delegation. These are preview extensions; APIs, token formats, and policy schemas may change. Agent Trust is a project-defined pattern, not an external standard.
 
-| Component                      | Description                                    | Status                      |
-| ------------------------------ | ---------------------------------------------- | --------------------------- |
-| Sender Constraint (DPoP/mTLS)  | Proof-of-possession for capability tokens      | Implemented                 |
-| JWKS Key Resolver (HTTP)       | Fetch trusted issuer keys from JWKS endpoints  | Implemented                 |
-| OpenTelemetry Metrics          | Counters, histograms for token ops and policy  | Implemented                 |
-| Telemetry Receipt Writer       | Emit structured receipts as OTel metrics       | Implemented                 |
-| OPA Policy Engine              | Externalize policy evaluation via OPA HTTP API | Implemented                 |
-| MCP Client Trust Interceptor   | Attach capability tokens to MCP tool calls     | Implemented                 |
-| MCP Server Trust Guard         | Verify capability tokens on MCP tool execution | Implemented                 |
-| A2A Delegation Chain Validator | Validate ordered delegation token chains       | Partial (single token only) |
-| A2A Delegation Token Issuer    | Mint delegation tokens with depth enforcement  | Implemented                 |
+| Component                      | Description                                    | Status      |
+| ------------------------------ | ---------------------------------------------- | ----------- |
+| Sender Constraint (DPoP/mTLS)  | Proof-of-possession for capability tokens      | Implemented |
+| JWKS Key Resolver (HTTP)       | Fetch trusted issuer keys from JWKS endpoints  | Implemented |
+| OpenTelemetry Metrics          | Counters, histograms for token ops and policy  | Implemented |
+| Telemetry Receipt Writer       | Emit structured receipts as OTel metrics       | Implemented |
+| OPA Policy Engine              | Externalize policy evaluation via OPA HTTP API | Implemented |
+| MCP Client Trust Interceptor   | Attach capability tokens to MCP tool calls     | Implemented |
+| MCP Server Trust Guard         | Verify capability tokens on MCP tool execution | Implemented |
+| A2A Delegation Chain Validator | Validate ordered delegation token chains       | Implemented |
+| A2A Delegation Token Issuer    | Mint delegation tokens with depth enforcement  | Implemented |
 
 **Packages**: `SdJwt.Net.AgentTrust.OpenTelemetry`, `SdJwt.Net.AgentTrust.Policy.Opa`, `SdJwt.Net.AgentTrust.Mcp`, `SdJwt.Net.AgentTrust.A2A`
 

@@ -161,11 +161,11 @@ Every claim is visible to the tool. The current issuer does not create selective
 
 1. Extracts the token from the header
 2. Verifies the SD-JWT signature against trusted issuer keys
-3. Validates `aud` matches this tool
-4. Checks `exp` is still valid
-5. Checks `jti` against the nonce store (replay prevention)
-6. Evaluates inbound policy if configured
-7. Returns 401/403 or passes the verified capability to the endpoint handler
+3. Validates `aud` and `exp`
+4. Checks request binding and proof of possession, if the token has them or the options require them
+5. Evaluates inbound policy
+6. Records `jti` in the nonce store and rejects a token that was already used
+7. Returns an error status or passes the verified capability to the endpoint handler
 
 **Step 5 - Audit receipt.** After the decision (allow or deny), a structured receipt is emitted with the token ID, tool, action, decision, correlation ID, and timestamp. Receipts flow to the logging/observability stack for audit and compliance.
 
@@ -270,21 +270,21 @@ flowchart LR
 
 A short-lived SD-JWT for one tool action. Token type: `agent-cap+sd-jwt`.
 
-| Claim      | Type     | Description                                                                           |
-| ---------- | -------- | ------------------------------------------------------------------------------------- |
-| `iss`      | Standard | Issuing agent identity                                                                |
-| `aud`      | Standard | Target tool/agent audience                                                            |
-| `iat`      | Standard | Issued-at timestamp                                                                   |
-| `exp`      | Standard | Short expiry (seconds to minutes)                                                     |
-| `jti`      | Standard | Unique token identifier for replay prevention                                         |
-| `cap`      | Custom   | Capability object: `{ Tool, ToolId?, Action, Resource?, Limits? }`                    |
-| `ctx`      | Custom   | Context object: `{ CorrelationId, WorkflowId?, StepId?, TenantId? }`                  |
-| `cnf`      | Optional | Proof-of-possession key binding (sender constraint)                                   |
-| `req_bind` | Custom   | Request binding: `{ Method, Uri, BodyHash? }` (ties token to a specific HTTP request) |
+| Claim      | Type     | Description                                                                                                                       |
+| ---------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `iss`      | Standard | Issuing agent identity                                                                                                            |
+| `aud`      | Standard | Target tool/agent audience                                                                                                        |
+| `iat`      | Standard | Issued-at timestamp                                                                                                               |
+| `exp`      | Standard | Short expiry (seconds to minutes)                                                                                                 |
+| `jti`      | Standard | Unique token identifier for replay prevention                                                                                     |
+| `cap`      | Custom   | Capability object: `{ Tool, ToolId?, Action, Resource?, Limits? }`                                                                |
+| `ctx`      | Custom   | Context object: `{ CorrelationId, WorkflowId?, StepId?, TenantId? }`                                                              |
+| `cnf`      | Optional | Proof-of-possession key binding (sender constraint)                                                                               |
+| `req_bind` | Custom   | Request binding: method and URI with optional body, tool, and argument hashes (ties token to a specific HTTP request or MCP call) |
 
 ### Artifact B - Delegation Token
 
-Same structure as Artifact A, with a `delegation` claim that holds `ParentTokenId`, `RootIssuer`, `Depth`, and `MaxDepth`. See [Agent-to-Agent Delegation](agent-trust-a2a.md) for the current limits.
+Same structure as Artifact A, with a `delegation` claim that links it to its parent by token ID and hash. See [Agent-to-Agent Delegation](agent-trust-a2a.md).
 
 ### Artifact C - Audit Receipt (Post-Action)
 
@@ -305,10 +305,10 @@ Unsigned metadata produced after a decision:
 | `SdJwt.Net.AgentTrust.Policy`        | Rule-based allow/deny engine, delegation checks, constraint builders   | `SdJwt.Net.AgentTrust.Core` |
 | `SdJwt.Net.AgentTrust.Maf`           | Framework-neutral tool-call middleware and token minting adapter       | `Core`, `Policy`            |
 | `SdJwt.Net.AgentTrust.AspNetCore`    | ASP.NET Core inbound verification middleware + authorization           | `Core`, `Policy`            |
-| `SdJwt.Net.AgentTrust.OpenTelemetry` | Counters, histograms, and telemetry receipt writer for agent trust ops | `Core`, OpenTelemetry.Api   |
+| `SdJwt.Net.AgentTrust.OpenTelemetry` | OpenTelemetry registration for the built-in metrics and traces         | `Core`, OpenTelemetry.Api   |
 | `SdJwt.Net.AgentTrust.Policy.Opa`    | Externalize policy evaluation to Open Policy Agent over HTTP           | `Core`, `Policy`            |
 | `SdJwt.Net.AgentTrust.Mcp`           | MCP client trust interceptor and server trust guard                    | `Core`, `Policy`            |
-| `SdJwt.Net.AgentTrust.A2A`           | Delegated token issuance and attenuation checks                        | `Core`, `Policy`            |
+| `SdJwt.Net.AgentTrust.A2A`           | Delegated token issuance and delegation chain verification             | `Core`, `Policy`            |
 
 ### Core Classes (Implemented)
 
@@ -352,7 +352,7 @@ See [Agent Trust Operations](agent-trust-ops.md) for deployment modes (SDK-only,
 
 - [MCP Trust Interceptor](agent-trust-mcp.md) - client interceptor and server guard for MCP tool calls
 - [ASP.NET Core Middleware](agent-trust-aspnetcore.md) - inbound verification middleware for HTTP APIs
-- [Agent-to-Agent Delegation](agent-trust-a2a.md) - delegated tokens and current limits
+- [Agent-to-Agent Delegation](agent-trust-a2a.md) - delegated tokens and chain verification
 - [Agent Trust Operations](agent-trust-ops.md) - deployment modes, telemetry, nonce stores, key custody, and operational guidance
 
 ### Ecosystem

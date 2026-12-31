@@ -33,25 +33,39 @@ flowchart LR
 
 After a successful check, endpoint handlers read the result through `HttpContext` extensions:
 
-| Method                    | Returns                                           |
-| ------------------------- | ------------------------------------------------- |
-| `GetVerifiedCapability()` | `CapabilityClaim`: tool, action, resource, limits |
-| `GetCapabilityContext()`  | `CapabilityContext`: correlation metadata         |
-| `GetAgentIssuer()`        | Token issuer                                      |
+| Method                        | Returns                                           |
+| ----------------------------- | ------------------------------------------------- |
+| `GetVerifiedCapability()`     | `CapabilityClaim`: tool, action, resource, limits |
+| `GetCapabilityContext()`      | `CapabilityContext`: correlation metadata         |
+| `GetAgentIssuer()`            | Token issuer                                      |
+| `GetCapabilityVerification()` | The full verification result                      |
 
 ## What the middleware checks
 
-| Step | Check                                                        | Failure response |
-| ---- | ------------------------------------------------------------ | ---------------- |
-| 1    | Token present in the configured header                       | 401 Unauthorized |
-| 2    | Issuer is trusted and the signature is valid                 | 403 Forbidden    |
-| 3    | `aud` matches the configured audience                        | 403 Forbidden    |
-| 4    | `exp` has not passed, and the lifetime is within the maximum | 403 Forbidden    |
-| 5    | Signing algorithm is allowed                                 | 403 Forbidden    |
-| 6    | `jti` has not been used                                      | 403 Forbidden    |
-| 7    | Inbound policy permits the call                              | 403 Forbidden    |
+1. The request has exactly one capability token.
+2. The token type and signing algorithm are allowed, the issuer is trusted, and the signature is valid.
+3. `aud`, `iat`, `exp`, and the maximum lifetime are correct.
+4. The request matches `req_bind`, if the token has one: method, URL, body, content type, and idempotency key.
+5. The caller proves possession of the key in `cnf`, if the token has one, with DPoP, mTLS, or an SD-JWT key binding JWT.
+6. Policy permits the call.
+7. The token has not been used before. This is recorded last, so a rejected request does not use up a valid token.
 
-The middleware does not check request binding (`req_bind`) or proof of possession (`cnf`). It writes a receipt when policy denies a call and after a permitted call completes. It does not write one when token verification fails.
+`SecurityMode`, `RequireProofOfPossession`, and `RequireRequestBinding` make steps 4 and 5 mandatory. A receipt is written for every decision before the endpoint runs.
+
+## Responses
+
+| Status | Meaning                                                                              |
+| ------ | ------------------------------------------------------------------------------------ |
+| 400    | More than one credential was sent                                                    |
+| 401    | No token, or the token, its proof of possession, or its request binding is not valid |
+| 403    | The token is valid, but it or the policy does not allow this request                 |
+| 413    | The body is too large to be read for verification                                    |
+| 500    | The verifier is not configured correctly                                             |
+| 503    | The key resolver, replay store, or policy engine is unavailable                      |
+
+Responses with status 401 and 403 have a `WWW-Authenticate` header as described in [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) and [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449).
+
+`[RequireCapability]` is enforced on controllers and on minimal API handlers. If you use `AddAgentTrustPolicy`, call `UseAuthorization()` after `UseAgentTrustVerification()`. Place the middleware before any component that reads the request body.
 
 ```mermaid
 flowchart TD

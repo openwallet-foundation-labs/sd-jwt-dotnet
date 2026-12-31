@@ -23,7 +23,7 @@ The preview Agent Trust Kit in the SD-JWT .NET ecosystem provides a capability-o
 
 - **Capability tokens** (SD-JWT format) scope each tool call to a specific tool, action, resource, and time window.
 - **Policy engine** evaluates whether a token should be minted based on rules (agent identity, tool, action, context).
-- **MCP integration** can intercept tool calls in Model Context Protocol pipelines, minting and verifying scoped tokens as an adapter-specific control.
+- **MCP helpers** mint a token before a Model Context Protocol tool call and verify it before the tool runs. Your code calls them: they do not depend on the MCP C# SDK.
 - **Agent-to-agent delegation** enables multi-agent workflows with depth-limited, action-scoped capability transfer.
 - **Audit receipts**: The kit can emit structured decision receipts when configured and persisted durably, with correlation IDs for incident review.
 
@@ -95,11 +95,7 @@ Instead of ambient credentials, mint a short-lived, scoped capability token for 
 
 ### Why SD-JWT format?
 
-SD-JWT provides selective disclosure for capability tokens. This matters because:
-
-- Tool servers see only the claims they need to make an authorization decision.
-- Context metadata (workflow, tenant) can be disclosed selectively based on trust level.
-- Audit receipts record disclosed-claim hashes without storing raw sensitive context.
+Capability tokens share the format, key binding, and verification code of the other SD-JWT packages. They do not use selective disclosure yet, so every claim is visible to the tool server. Do not put sensitive data in them.
 
 ---
 
@@ -127,11 +123,11 @@ sequenceDiagram
     Interceptor->>Tool: MCP call + capability token in metadata
 
     Tool->>Guard: Extract token from metadata
-    Guard->>Verifier: Verify token (signature, audience, expiry, replay)
+    Guard->>Verifier: Verify token (signature, audience, expiry, tool, arguments, replay)
     Verifier-->>Guard: Verification result
     Guard->>Policy: Evaluate server-side policy
     Policy-->>Guard: Allow
-    Guard->>Audit: Write receipt (allow, correlation ID, claim hashes)
+    Guard->>Audit: Write receipt (allow, token ID, correlation ID)
     Guard-->>Tool: Proceed with tool execution
     Tool-->>Agent: Tool result
 ```
@@ -142,20 +138,18 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant Orchestrator as Orchestrator Agent
-    participant Policy as Policy Engine
-    participant Delegation as A2A Delegation Issuer
     participant Worker as Worker Agent
+    participant Delegation as A2A Delegation Issuer (Worker)
     participant Tool as Tool Server
     participant ChainValidator as Delegation Chain Validator
 
-    Orchestrator->>Policy: Can I delegate "QueryDB.Read" to Worker?
-    Policy-->>Orchestrator: Allow (maxDepth: 2, actions: [Read])
-    Orchestrator->>Delegation: Mint delegation token for Worker
-    Delegation-->>Orchestrator: Delegation token (depth 1, scoped actions)
+    Orchestrator->>Orchestrator: Apply policy, mint token (aud = Worker)
+    Orchestrator->>Worker: Task + token
+    Worker->>Delegation: Delegate "QueryDB.Read" to Tool
+    Delegation->>Delegation: Verify parent, apply policy, check it only narrows
+    Delegation-->>Worker: Delegated token (depth 1, aud = Tool)
 
-    Orchestrator->>Worker: Task + delegation token
-    Worker->>Worker: Mint tool-call token using delegated authority
-    Worker->>Tool: MCP call + tool token + delegation chain
+    Worker->>Tool: Tool call + both tokens
     Tool->>ChainValidator: Validate delegation chain
     ChainValidator-->>Tool: Chain valid (depth 1, root: Orchestrator)
     Tool->>Tool: Execute query within delegated scope
@@ -251,18 +245,18 @@ The policy engine uses pattern-matching rules to authorize token minting and ver
 | Prompt injection escalation | Agent calls any tool; no enforcement boundary          | Token scoped to declared tool/action; tool server rejects mismatches |
 | Credential theft and replay | Shared API key usable by any attacker                  | Short-lived token + nonce + proof-of-possession binding              |
 | Delegation abuse            | No visibility into multi-agent permission chains       | Depth limits, action scoping, chain validation                       |
-| Audit gap                   | No per-call authorization record                       | Receipt per decision with correlation ID and claim hashes            |
+| Audit gap                   | No per-call authorization record                       | Receipt per decision with token ID and correlation ID                |
 | Permission drift            | Stale service account permissions persist indefinitely | Short-lived tokens; policy changes take effect immediately           |
 
 ### Operational outcomes
 
-| Metric                      | Current state                            | With Agent Trust Kit                             |
-| --------------------------- | ---------------------------------------- | ------------------------------------------------ |
-| Authorization granularity   | Per-agent or per-API-key                 | Per tool call (tool + action + resource)         |
-| Time to revoke access       | Service account rotation (hours to days) | Policy update effective on next token mint       |
-| Incident investigation time | Reconstruct from scattered logs          | Query receipts by correlation ID or agent ID     |
-| Multi-agent governance      | None or manual review                    | Automated delegation chain validation            |
-| Compliance evidence         | Manual access review spreadsheets        | Cryptographic receipts with decision audit trail |
+| Metric                      | Current state                            | With Agent Trust Kit                         |
+| --------------------------- | ---------------------------------------- | -------------------------------------------- |
+| Authorization granularity   | Per-agent or per-API-key                 | Per tool call (tool + action + resource)     |
+| Time to revoke access       | Service account rotation (hours to days) | Policy update effective on next token mint   |
+| Incident investigation time | Reconstruct from scattered logs          | Query receipts by correlation ID or agent ID |
+| Multi-agent governance      | None or manual review                    | Automated delegation chain validation        |
+| Compliance evidence         | Manual access review spreadsheets        | Structured receipts, if stored durably       |
 
 ---
 

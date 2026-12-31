@@ -40,12 +40,12 @@ These mappings reflect current understanding of the regulation. The EU AI Act im
 
 ## NIST AI Risk Management Framework (AI RMF 1.0)
 
-| Function    | Agent Trust Mapping                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| **GOVERN**  | Policy rules are deterministic, testable, and can be kept in version control.             |
-| **MAP**     | Capability claims make agent authorities explicit and reviewable.                         |
-| **MEASURE** | `TelemetryReceiptWriter` records policy evaluations and denials as OpenTelemetry metrics. |
-| **MANAGE**  | OPA policy updates change trust boundaries without code changes.                          |
+| Function    | Agent Trust Mapping                                                           |
+| ----------- | ----------------------------------------------------------------------------- |
+| **GOVERN**  | Policy rules are deterministic, testable, and can be kept in version control. |
+| **MAP**     | Capability claims make agent authorities explicit and reviewable.             |
+| **MEASURE** | Token, replay, and policy decisions are recorded as metrics.                  |
+| **MANAGE**  | OPA policy updates change trust boundaries without code changes.              |
 
 ## Related concepts
 

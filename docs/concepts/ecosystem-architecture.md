@@ -368,7 +368,7 @@ The ecosystem intentionally does **not** provide:
 | Binary format      | mdoc (ISO 18013-5)        | mDoc-JSON                 | ISO 18013-5 mandates CBOR; aligns with EUDIW ARF                              |
 | Trust model        | OpenID Federation         | DID:web + DIDComm         | OpenID Federation aligns with eIDAS 2.0 trust lists                           |
 | Policy engine      | Deterministic rule engine | OPA / Rego                | Lower complexity, single-library deployment, no sidecar needed                |
-| Agent token format | SD-JWT capability tokens  | OAuth2 Client Credentials | Per-action scoping, selective disclosure, replay prevention                   |
+| Agent token format | SD-JWT capability tokens  | OAuth2 Client Credentials | Per-action scoping, verifiable delegation, replay prevention                  |
 
 ---
 

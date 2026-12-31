@@ -4,7 +4,7 @@
 | ------------ | ------------------------------------------------------- |
 | Example type | Scenario catalogue                                      |
 | Maturity     | Preview                                                 |
-| Packages     | AgentTrust.Core, Policy, AspNetCore, Mcp, A2A           |
+| Packages     | AgentTrust.Core, Policy, Mcp, A2A, OpenTelemetry        |
 | Runnable     | Via `samples/McpTrustDemo`                              |
 | Source       | [MCP Tool Governance Demo](mcp-tool-governance-demo.md) |
 
@@ -62,21 +62,21 @@ Each scenario validates a specific Agent Trust capability. Scenarios 1-8 are cov
 
 ### Containment
 
-| #   | Scenario                  | Agent        | Tool / Action           | Expected result      | Demonstrates                  |
-| --- | ------------------------- | ------------ | ----------------------- | -------------------- | ----------------------------- |
-| 7   | Replay attack prevention  | Data Analyst | sql_query (reuse token) | HTTP 403             | JTI-based replay store        |
-| 8   | Agent-to-agent delegation | Orchestrator | sql_query / Read        | HTTP 200 (delegated) | Depth-limited delegated token |
+| #   | Scenario                  | Agent        | Tool / Action           | Expected result      | Demonstrates             |
+| --- | ------------------------- | ------------ | ----------------------- | -------------------- | ------------------------ |
+| 7   | Replay attack prevention  | Data Analyst | sql_query (reuse token) | HTTP 401             | JTI-based replay store   |
+| 8   | Agent-to-agent delegation | Orchestrator | sql_query / Read        | HTTP 200 (delegated) | Verified two-token chain |
 
 ### Additional validation scenarios
 
-| #   | Scenario                  | Expected result | Demonstrates                             |
-| --- | ------------------------- | --------------- | ---------------------------------------- |
-| 9   | Expired token             | Rejected        | Expiry-based containment                 |
-| 10  | Audience mismatch         | Rejected        | Token scoped to wrong tool server        |
-| 11  | Unknown issuer            | Rejected        | Untrusted agent key rejected             |
-| 12  | Key rotation              | Old tokens fail | Tokens signed with rotated key rejected  |
-| 13  | Delegation depth exceeded | Rejected        | Depth-limited delegation enforcement     |
-| 14  | Scope attenuation         | Restricted      | Sub-agent receives equal or lesser scope |
+| #   | Scenario                  | Expected result | Demonstrates                            |
+| --- | ------------------------- | --------------- | --------------------------------------- |
+| 9   | Expired token             | Rejected        | Expiry-based containment                |
+| 10  | Audience mismatch         | Rejected        | Token scoped to wrong tool server       |
+| 11  | Unknown issuer            | Rejected        | Untrusted agent key rejected            |
+| 12  | Key rotation              | Old tokens fail | Tokens signed with rotated key rejected |
+| 13  | Delegation depth exceeded | Rejected        | Depth-limited delegation enforcement    |
+| 14  | Scope attenuation         | Rejected        | Wider delegated token cannot be minted  |
 
 ---
 

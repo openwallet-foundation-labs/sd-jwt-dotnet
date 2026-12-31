@@ -170,6 +170,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
 
         return new SdJwtVcVerificationResult(baseResult.ClaimsPrincipal, baseResult.KeyBindingVerified, vctClaim, sdJwtVcPayload)
         {
+            KeyBindingJwtPayload = baseResult.KeyBindingJwtPayload,
             ProcessedPayload = baseResult.ProcessedPayload
         };
     }
@@ -238,6 +239,7 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
 
         return new SdJwtVcVerificationResult(baseResult.ClaimsPrincipal, baseResult.KeyBindingVerified, vctClaim, sdJwtVcPayload)
         {
+            KeyBindingJwtPayload = baseResult.KeyBindingJwtPayload,
             ProcessedPayload = baseResult.ProcessedPayload
         };
     }

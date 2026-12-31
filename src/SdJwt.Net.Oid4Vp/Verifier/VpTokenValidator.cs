@@ -170,7 +170,7 @@ public class VpTokenValidator
             {
                 var pexValidation = await ValidatePresentationExchangeSubmissionAsync(
                     response.PresentationSubmission,
-                    results.Select(r => r.Claims).ToArray(),
+                    results,
                     options.ExpectedPresentationExchangeDefinition,
                     cancellationToken);
                 if (!pexValidation.IsValid)
@@ -1022,7 +1022,7 @@ public class VpTokenValidator
 
     private static async Task<CustomValidationResult> ValidatePresentationExchangeSubmissionAsync(
         PresentationSubmission? submission,
-        IReadOnlyList<Dictionary<string, object>> vpTokenClaims,
+        IReadOnlyList<VpTokenResult> results,
         PexPresentationDefinition expectedDefinition,
         CancellationToken cancellationToken)
     {
@@ -1031,8 +1031,20 @@ public class VpTokenValidator
             return CustomValidationResult.Failed("presentation_submission is required");
         }
 
+        // Constraints need the JSON types and nesting that VpTokenResult.Claims flattens to strings.
+        var payloads = new List<JsonElement>(results.Count);
+        foreach (var result in results)
+        {
+            if (result.VerificationResult?.ProcessedPayload is not JsonElement payload)
+            {
+                return CustomValidationResult.Failed($"verified payload is not available for vp_token at index {result.Index}");
+            }
+
+            payloads.Add(payload);
+        }
+
         var pexSubmission = ConvertPresentationSubmission(submission);
-        object envelope = UseArrayEnvelope(submission) ? vpTokenClaims : vpTokenClaims[0];
+        object envelope = UseArrayEnvelope(submission) ? payloads : payloads[0];
 
         var jsonPathEvaluator = new JsonPathEvaluator(NullLogger<JsonPathEvaluator>.Instance);
         var fieldFilterEvaluator = new FieldFilterEvaluator(NullLogger<FieldFilterEvaluator>.Instance);

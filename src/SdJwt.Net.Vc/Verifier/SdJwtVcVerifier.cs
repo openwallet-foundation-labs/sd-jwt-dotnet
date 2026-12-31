@@ -168,7 +168,10 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
 
         _logger?.LogInformation("SD-JWT VC verification completed successfully");
 
-        return new SdJwtVcVerificationResult(baseResult.ClaimsPrincipal, baseResult.KeyBindingVerified, vctClaim, sdJwtVcPayload);
+        return new SdJwtVcVerificationResult(baseResult.ClaimsPrincipal, baseResult.KeyBindingVerified, vctClaim, sdJwtVcPayload)
+        {
+            ProcessedPayload = baseResult.ProcessedPayload
+        };
     }
 
     /// <summary>
@@ -233,7 +236,10 @@ public class SdJwtVcVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKey
 
         _logger?.LogInformation("SD-JWT VC JSON serialization verification completed successfully");
 
-        return new SdJwtVcVerificationResult(baseResult.ClaimsPrincipal, baseResult.KeyBindingVerified, vctClaim, sdJwtVcPayload);
+        return new SdJwtVcVerificationResult(baseResult.ClaimsPrincipal, baseResult.KeyBindingVerified, vctClaim, sdJwtVcPayload)
+        {
+            ProcessedPayload = baseResult.ProcessedPayload
+        };
     }
 
     /// <summary>

@@ -112,6 +112,18 @@ The validator enforces:
 -   `vp_token` response map shape, unknown ids, empty tokens, and `multiple` rules.
 -   Verified disclosed claims for SD-JWT VC flows, including `meta.vct_values`, requested claim paths, claim value matching, and `claim_sets`.
 
+Claim paths can reach into nested objects and arrays. `null` selects all elements of an array:
+
+```csharp
+Claims = new[]
+{
+    new DcqlClaimsQuery { Path = new object[] { "address", "locality" } },
+    new DcqlClaimsQuery { Path = new object[] { "nationalities", null! }, Values = new object[] { "DE" } }
+}
+```
+
+`Values` entries must match the claim in both type and value: the number `1` does not match the string `"1"`.
+
 ### Request a SIOPv2 ID Token with the VP Token
 
 OpenID4VP can request a SIOPv2 subject-signed ID Token alongside the presentation by using the combined response type. `SdJwt.Net.Oid4Vp` models the request and response shape; `SdJwt.Net.SiopV2` issues and validates the `id_token`.

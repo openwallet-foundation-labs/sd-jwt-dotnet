@@ -318,6 +318,22 @@ DCQL (Digital Credentials Query Language) is a simpler alternative to Presentati
 }
 ```
 
+### DCQL claim paths
+
+Each entry of `path` selects one level of the credential:
+
+| Entry                | Selects                                 | Example                                                |
+| -------------------- | --------------------------------------- | ------------------------------------------------------ |
+| String               | The claim with that name in an object   | `["address", "locality"]`                              |
+| Non-negative integer | The array element at that 0-based index | `["nationalities", 0]`                                 |
+| `null`               | All elements of an array                | `["nationalities", null]`, `["degrees", null, "type"]` |
+
+`VpTokenValidator` applies the path to the verified credential after disclosures are resolved. A path fails if it selects nothing. If `values` is present, at least one selected element must match one of the values in both type and value, so the number `1` does not match the string `"1"`.
+
+Array elements the wallet did not disclose are removed before the path is applied, so an integer entry counts only the disclosed elements.
+
+### DCQL compared with Presentation Exchange
+
 | Feature                 | DCQL                               | Presentation Exchange               |
 | ----------------------- | ---------------------------------- | ----------------------------------- |
 | Complexity              | Simple, flat structure             | Rich, nested requirements           |

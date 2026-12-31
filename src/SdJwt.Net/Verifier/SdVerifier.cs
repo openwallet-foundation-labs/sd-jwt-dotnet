@@ -8,6 +8,7 @@ using SdJwt.Net.Utils;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -19,7 +20,33 @@ namespace SdJwt.Net.Verifier;
 /// <param name="ClaimsPrincipal">The verified claims principal containing claims from both the SD-JWT and the disclosed arrays.</param>
 /// <param name="KeyBindingVerified">Indicates if a Key Binding JWT was present and successfully verified.</param>
 /// <param name="KeyBindingJwtPayload">The payload of the Key Binding JWT, if present and verified.</param>
-public record VerificationResult(ClaimsPrincipal ClaimsPrincipal, bool KeyBindingVerified, JwtPayload? KeyBindingJwtPayload = null);
+public record VerificationResult(ClaimsPrincipal ClaimsPrincipal, bool KeyBindingVerified, JwtPayload? KeyBindingJwtPayload = null)
+{
+    /// <summary>
+    /// Gets the processed SD-JWT payload (RFC 9901, Section 7.1): the issuer-signed claims with the disclosed
+    /// claims in place and the selective disclosure control claims removed.
+    /// </summary>
+    /// <remarks>
+    /// Unlike <see cref="ClaimsPrincipal"/>, which holds every claim as a string, this keeps the JSON types and nesting.
+    /// It is <see langword="null"/> only when the result was not created by a verifier in this library.
+    /// </remarks>
+    public JsonElement? ProcessedPayload
+    {
+        get; init;
+    }
+
+    /// <summary>
+    /// Appends the members shown by <see cref="object.ToString"/>. <see cref="ProcessedPayload"/> is left out
+    /// because it holds disclosed claim values, which must not reach logs by accident.
+    /// </summary>
+    /// <param name="builder">The builder to append to.</param>
+    /// <returns><see langword="true"/> because members are always appended.</returns>
+    protected virtual bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"ClaimsPrincipal = {ClaimsPrincipal}, KeyBindingVerified = {KeyBindingVerified}, KeyBindingJwtPayload = {KeyBindingJwtPayload}");
+        return true;
+    }
+}
 
 /// <summary>
 /// Responsible for verifying the core cryptographic integrity of SD-JWT presentations.
@@ -235,7 +262,8 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
         RemoveSdClaims(payloadNode);
         payloadNode.Remove(SdJwtConstants.SdAlgorithmClaim);
 
-        var rehydratedDictionary = JsonSerializer.Deserialize<Dictionary<string, object>>(payloadNode.ToJsonString(), SdJwtConstants.DefaultJsonSerializerOptions)!;
+        var processedPayloadJson = payloadNode.ToJsonString();
+        var rehydratedDictionary = JsonSerializer.Deserialize<Dictionary<string, object>>(processedPayloadJson, SdJwtConstants.DefaultJsonSerializerOptions)!;
 
         var rehydratedClaims = rehydratedDictionary.Select(kvp =>
         {
@@ -272,7 +300,10 @@ public class SdVerifier(Func<JwtSecurityToken, Task<SecurityKey>> issuerKeyProvi
         combinedIdentity.AddClaims(originalNonSdClaims);
 
         _logger.LogInformation("Base SD-JWT verification successful.");
-        return new VerificationResult(new ClaimsPrincipal(combinedIdentity), kbVerified, kbPayload);
+        return new VerificationResult(new ClaimsPrincipal(combinedIdentity), kbVerified, kbPayload)
+        {
+            ProcessedPayload = JsonSerializer.Deserialize<JsonElement>(processedPayloadJson)
+        };
     }
 
     /// <summary>

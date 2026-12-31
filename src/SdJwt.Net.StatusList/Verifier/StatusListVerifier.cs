@@ -78,7 +78,7 @@ public class StatusListVerifier : IDisposable
         Func<string, Task<SecurityKey>> issuerKeyProvider,
         StatusListOptions? options = null)
     {
-        return CheckStatusAsync(statusClaim, issuerKeyProvider, options, null);
+        return CheckStatusAsync(statusClaim, issuerKeyProvider, options, null, CancellationToken.None);
     }
 
     /// <summary>
@@ -89,16 +89,45 @@ public class StatusListVerifier : IDisposable
     /// <param name="options">Options for status checking.</param>
     /// <param name="credentialIssuer">Issuer of the already validated Referenced Token.</param>
     /// <returns>The result of the status check.</returns>
-    public async Task<StatusCheckResult> CheckStatusAsync(
+    public Task<StatusCheckResult> CheckStatusAsync(
         StatusClaim statusClaim,
         Func<string, Task<SecurityKey>> issuerKeyProvider,
         StatusListOptions? options,
         string? credentialIssuer)
     {
+        return CheckStatusAsync(statusClaim, issuerKeyProvider, options, credentialIssuer, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Checks the status of a Referenced Token against a Status List Token, with support for cancellation.
+    /// </summary>
+    /// <remarks>
+    /// The token cancels the HTTP request, the response body read and the delay between retries. The key
+    /// callbacks take no token, so cancellation during key resolution takes effect when the callback completes.
+    /// </remarks>
+    /// <param name="statusClaim">The status claim from the Referenced Token.</param>
+    /// <param name="issuerKeyProvider">Function to resolve the Status List issuer's public key.</param>
+    /// <param name="options">Options for status checking, or <see langword="null"/> for the defaults.</param>
+    /// <param name="credentialIssuer">Issuer of the already validated Referenced Token, or <see langword="null"/> to use <see cref="StatusListOptions.CredentialIssuer"/>.</param>
+    /// <param name="cancellationToken">Token that cancels the check.</param>
+    /// <returns>The result of the status check.</returns>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was cancelled. This applies even when
+    /// <see cref="StatusListOptions.FailOnStatusCheckError"/> is <see langword="false"/>.
+    /// </exception>
+    public async Task<StatusCheckResult> CheckStatusAsync(
+        StatusClaim statusClaim,
+        Func<string, Task<SecurityKey>> issuerKeyProvider,
+        StatusListOptions? options,
+        string? credentialIssuer,
+        CancellationToken cancellationToken)
+    {
         if (statusClaim?.StatusList == null)
             throw new ArgumentException("Status claim with status_list is required", nameof(statusClaim));
         if (issuerKeyProvider == null)
             throw new ArgumentNullException(nameof(issuerKeyProvider));
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         options ??= new StatusListOptions();
 
@@ -128,10 +157,11 @@ public class StatusListVerifier : IDisposable
         try
         {
             // Get Status List Token
-            var statusListToken = await GetStatusListTokenAsync(statusListUri, options);
+            var statusListToken = await GetStatusListTokenAsync(statusListUri, options, cancellationToken);
 
             // Parse and validate the token
             var statusListPayload = await ParseAndValidateStatusListTokenAsync(statusListToken, issuerKeyProvider, statusListUri, options, credentialIssuer);
+            cancellationToken.ThrowIfCancellationRequested();
 
             // Check the status
             var statusResult = await CheckTokenStatusAsync(statusListPayload, credentialIndex, options);
@@ -140,6 +170,10 @@ public class StatusListVerifier : IDisposable
                 credentialIndex, statusResult.Status.GetName(), statusResult.StatusValue);
 
             return statusResult;
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            throw CreateCancelledException(ex, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -165,7 +199,23 @@ public class StatusListVerifier : IDisposable
     /// <param name="aggregationUri">The URI of the Status List Aggregation.</param>
     /// <param name="options">Options for the request.</param>
     /// <returns>The Status List Aggregation containing URIs of Status List Tokens.</returns>
-    public async Task<StatusListAggregation> GetStatusListAggregationAsync(string aggregationUri, StatusListOptions? options = null)
+    public Task<StatusListAggregation> GetStatusListAggregationAsync(string aggregationUri, StatusListOptions? options = null)
+    {
+        return GetStatusListAggregationAsync(aggregationUri, options, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Retrieves Status List Aggregation from the specified URI, with support for cancellation.
+    /// </summary>
+    /// <param name="aggregationUri">The URI of the Status List Aggregation.</param>
+    /// <param name="options">Options for the request, or <see langword="null"/> for the defaults.</param>
+    /// <param name="cancellationToken">Token that cancels the HTTP request, the response body read and the delay between retries.</param>
+    /// <returns>The Status List Aggregation containing URIs of Status List Tokens.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public async Task<StatusListAggregation> GetStatusListAggregationAsync(
+        string aggregationUri,
+        StatusListOptions? options,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(aggregationUri))
             throw new ArgumentException("Aggregation URI cannot be null or empty", nameof(aggregationUri));
@@ -174,11 +224,7 @@ public class StatusListVerifier : IDisposable
 
         _logger.LogDebug("Fetching Status List Aggregation from URI {Uri}", aggregationUri);
 
-        using var response = await ExecuteWithRetryAsync(
-            () => SendAsync(aggregationUri, "application/json"), options.RetryPolicy);
-        response.EnsureSuccessStatusCode();
-
-        var json = await ReadContentAsync(response, options, "Status List Aggregation");
+        var json = await FetchAggregationAsync(aggregationUri, options, cancellationToken);
         var aggregation = JsonSerializer.Deserialize<StatusListAggregation>(json, SdJwtConstants.DefaultJsonSerializerOptions);
 
         if (aggregation?.StatusLists == null || aggregation.StatusLists.Length == 0)
@@ -187,12 +233,37 @@ public class StatusListVerifier : IDisposable
         return aggregation;
     }
 
+    private async Task<string> FetchAggregationAsync(string aggregationUri, StatusListOptions options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await ExecuteWithRetryAsync(
+                () => SendAsync(aggregationUri, "application/json", null, cancellationToken), options.RetryPolicy, cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            return await ReadContentAsync(response, options, "Status List Aggregation", cancellationToken);
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            throw CreateCancelledException(ex, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Creates the exception for a cancelled operation. It always carries the token of the caller, because
+    /// the HTTP stack can report a linked token or a network error instead.
+    /// </summary>
+    private static OperationCanceledException CreateCancelledException(Exception cause, CancellationToken cancellationToken)
+    {
+        return new OperationCanceledException("The status list operation was cancelled.", cause, cancellationToken);
+    }
+
     /// <summary>
     /// Retrieves a Status List Token from the specified URI with caching support.
     /// Implements the HTTP fetching rules per RFC 10100,
     /// including Accept header negotiation, conditional requests, and TTL-based caching.
     /// </summary>
-    private async Task<byte[]> GetStatusListTokenAsync(string uri, StatusListOptions options)
+    private async Task<byte[]> GetStatusListTokenAsync(string uri, StatusListOptions options, CancellationToken cancellationToken)
     {
         // The same URI can serve both formats, so they are cached separately
         var cacheKey = $"status_list:{options.TokenFormat}:{uri}";
@@ -220,7 +291,7 @@ public class StatusListVerifier : IDisposable
 
         // Perform request with retry logic
         using var response = await ExecuteWithRetryAsync(
-            () => SendAsync(uri, mediaType, headers), options.RetryPolicy);
+            () => SendAsync(uri, mediaType, headers, cancellationToken), options.RetryPolicy, cancellationToken);
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotModified)
         {
@@ -231,7 +302,7 @@ public class StatusListVerifier : IDisposable
 
         response.EnsureSuccessStatusCode();
 
-        var statusListToken = await ReadBytesAsync(response, options, "Status List Token");
+        var statusListToken = await ReadBytesAsync(response, options, "Status List Token", cancellationToken);
 
         // Cache the result with TTL considerations
         if (options.CacheStatusLists)
@@ -492,12 +563,9 @@ public class StatusListVerifier : IDisposable
     }
 
     /// <summary>
-    /// Executes an operation with retry logic.
-    /// </summary>
-    /// <summary>
     /// Sends a GET request. A request message cannot be sent twice, so every attempt needs its own.
     /// </summary>
-    private async Task<HttpResponseMessage> SendAsync(string uri, string accept, Dictionary<string, string>? headers = null)
+    private async Task<HttpResponseMessage> SendAsync(string uri, string accept, Dictionary<string, string>? headers, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Add("Accept", accept);
@@ -506,30 +574,35 @@ public class StatusListVerifier : IDisposable
             request.Headers.Add(header.Key, header.Value);
         }
 
-        return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
     }
 
-    private async Task<string> ReadContentAsync(HttpResponseMessage response, StatusListOptions options, string description)
+    private async Task<string> ReadContentAsync(HttpResponseMessage response, StatusListOptions options, string description, CancellationToken cancellationToken)
     {
-        return Encoding.UTF8.GetString(await ReadBytesAsync(response, options, description));
+        return Encoding.UTF8.GetString(await ReadBytesAsync(response, options, description, cancellationToken));
     }
 
-    private Task<byte[]> ReadBytesAsync(HttpResponseMessage response, StatusListOptions options, string description)
+    private Task<byte[]> ReadBytesAsync(HttpResponseMessage response, StatusListOptions options, string description, CancellationToken cancellationToken)
     {
-        return BoundedHttpContent.ReadAsync(response.Content, options.MaxResponseBytes, _httpClient.Timeout, description);
+        return BoundedHttpContent.ReadAsync(response.Content, options.MaxResponseBytes, _httpClient.Timeout, description, cancellationToken);
     }
 
-    private async Task<T> ExecuteWithRetryAsync<T>(Func<Task<T>> operation, RetryPolicy retryPolicy)
+    /// <summary>
+    /// Executes an operation with retry logic. An HTTP timeout is retried; cancellation by the caller is not.
+    /// </summary>
+    private async Task<T> ExecuteWithRetryAsync<T>(Func<Task<T>> operation, RetryPolicy retryPolicy, CancellationToken cancellationToken)
     {
         var lastException = new Exception();
 
         for (int attempt = 0; attempt <= retryPolicy.MaxRetries; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             try
             {
                 return await operation();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 lastException = ex;
 
@@ -546,7 +619,7 @@ public class StatusListVerifier : IDisposable
                 _logger.LogWarning("Operation failed on attempt {Attempt}, retrying in {Delay}ms: {Error}",
                     attempt + 1, delay.TotalMilliseconds, ex.Message);
 
-                await Task.Delay(delay);
+                await Task.Delay(delay, cancellationToken);
             }
         }
 

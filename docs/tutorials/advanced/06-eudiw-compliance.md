@@ -14,7 +14,7 @@ Configure EUDIW / ARF reference helpers using the SD-JWT .NET ecosystem.
 EUDIW-style ecosystems under eIDAS 2.0 / ARF concepts use:
 
 - Architecture Reference Framework (ARF) algorithms
-- EU Trust List (LOTL) integration
+- Issuer trust based on EU Trust Lists (LOTL)
 - Person Identification Data (PID) handling
 - HAIP Final flow/profile validation for OpenID4VC flows
 
@@ -71,7 +71,7 @@ var options = new EudiWalletOptions
     EnforceArfCompliance = true,
     MinimumHaipLevel = 2, // Legacy local policy setting
     ValidateIssuerTrust = true,
-    TrustListCacheHours = 6,
+    IssuerTrustValidator = new TrustedListValidator(), // Your validator, see step 8
     SupportedCredentialTypes = new[]
     {
         EudiwConstants.Pid.DocType,   // PID
@@ -295,42 +295,35 @@ Extracted PID:
 
 ## Step 8: Validate issuer trust
 
-Validate that credential issuers are in EU Trust Lists:
+The package does not download or evaluate EU Trust Lists. Supply an `IEuIssuerTrustValidator` that does:
 
 ```csharp
-// German PID provider (in EU Trust Lists)
-var trustedResult = await wallet.ValidateIssuerTrustAsync(
-    "https://pid-provider.bundesdruckerei.de");
+using SdJwt.Net.Eudiw;
+using SdJwt.Net.Eudiw.TrustFramework;
+using SdJwt.Net.Wallet.Core;
 
-Console.WriteLine("Trusted Issuer:");
-Console.WriteLine($"  Trusted: {trustedResult.IsTrusted}");
-Console.WriteLine($"  Member State: {trustedResult.MemberState}");
-Console.WriteLine($"  Service Type: {trustedResult.ServiceType}");
-
-// Non-EU issuer (not trusted)
-var untrustedResult = await wallet.ValidateIssuerTrustAsync(
-    "https://issuer.example.com");
-
-Console.WriteLine("\nUnknown Issuer:");
-Console.WriteLine($"  Trusted: {untrustedResult.IsTrusted}");
-if (!untrustedResult.IsTrusted)
+public sealed class TrustedListValidator : IEuIssuerTrustValidator
 {
-    Console.WriteLine($"  Errors: {string.Join(", ", untrustedResult.Errors)}");
+    public async Task<EuTrustValidationResult> ValidateAsync(
+        StoredCredential credential, CancellationToken cancellationToken = default)
+    {
+        // Your code: verify the signature of RawCredential with a certificate that chains to a trusted list entry
+        var provider = await FindTrustedSignerAsync(credential.RawCredential, cancellationToken);
+
+        return provider is null
+            ? EuTrustValidationResult.Untrusted("The signer is not on a trusted list")
+            : EuTrustValidationResult.Trusted(provider.MemberState, provider.ServiceType);
+    }
 }
 ```
 
-**Expected Output:**
-
-```text
-Trusted Issuer:
-  Trusted: True
-  Member State: DE
-  Service Type: QualifiedAttestation
-
-Unknown Issuer:
-  Trusted: False
-  Errors: Issuer not found in EU Trust Lists
+```csharp
+var options = new EudiWalletOptions { IssuerTrustValidator = new TrustedListValidator() };
 ```
+
+- The wallet runs the validator before it stores any credential, including credentials issued through OpenID4VCI. It throws `EudiTrustException` if the issuer is not trusted.
+- Without a validator, the wallet rejects every credential. Set `ValidateIssuerTrust = false` only if another component checks the issuer.
+- Do not decide on `credential.Issuer` alone. It is unverified, and anyone can write any issuer name or domain there.
 
 ## Step 9: Store with ARF enforcement
 
@@ -400,7 +393,8 @@ public class EudiwComplianceDemo
             WalletId = "demo-wallet",
             EnforceArfCompliance = true,
             MinimumHaipLevel = 2, // Legacy local policy setting
-            ValidateIssuerTrust = true
+            ValidateIssuerTrust = true,
+            IssuerTrustValidator = new TrustedListValidator() // From step 8
         };
 
 > **Deprecation note:** `MinimumHaipLevel` is a legacy compatibility API. Use HAIP Final flow/profile validation via `SdJwt.Net.HAIP` for new implementations.
@@ -437,11 +431,6 @@ public class EudiwComplianceDemo
             Console.WriteLine($"Citizen: {pid.GivenName} {pid.FamilyName}");
         }
 
-        // 6. Validate issuer trust
-        var trustResult = await wallet.ValidateIssuerTrustAsync(
-            "https://pid-provider.bundesdruckerei.de");
-        Console.WriteLine($"Issuer trusted: {trustResult.IsTrusted}");
-
         Console.WriteLine("\nEUDIW / ARF reference demo complete!");
     }
 }
@@ -454,7 +443,7 @@ public class EudiwComplianceDemo
 ```
 EUDIW configuration loaded
 PID credential format: dc+sd-jwt
-Trust list resolver configured
+Issuer trust validator configured
 ARF validation: profile requirements met
 Cross-border presentation: success
 ```
@@ -473,7 +462,7 @@ This package provides reference models for experimentation. Production EUDIW dep
 1. The reference ARF-oriented policy allows ES256/ES384/ES512
 2. Only 27 EU member states are accepted
 3. PID requires seven mandatory claims
-4. Issuers must be in EU Trust Lists
+4. The wallet stores a credential only if your issuer trust validator accepts it
 5. ARF validation runs at storage time
 6. ARF-enforced presentations protect holders
 

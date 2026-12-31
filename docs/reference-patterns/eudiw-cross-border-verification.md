@@ -718,7 +718,7 @@ public class DiplomaVerificationService
 
 ## 6) Using EudiWallet for holder applications
 
-When building wallet applications (holder side), use the `EudiWallet` class which provides built-in ARF compliance and EU Trust List integration:
+When building wallet applications (holder side), use the `EudiWallet` class which applies ARF checks and requires a trusted issuer. Your application supplies the EU Trust List check as an `IEuIssuerTrustValidator`:
 
 ### Basic setup
 
@@ -737,7 +737,8 @@ var options = new EudiWalletOptions
     WalletId = "citizen-wallet-001",
     EnforceArfCompliance = true,           // Enforce ARF algorithms
     MinimumHaipLevel = 2,                   // Legacy local HAIP policy setting
-    ValidateIssuerTrust = true,             // Validate against EU Trust Lists
+    ValidateIssuerTrust = true,             // Reject credentials from untrusted issuers
+    IssuerTrustValidator = new TrustedListValidator(), // Your EU Trust List check
     SupportedCredentialTypes = new[]
     {
         EudiwConstants.Pid.DocType,
@@ -764,7 +765,7 @@ catch (ArfComplianceException ex)
 }
 catch (EudiTrustException ex)
 {
-    // Issuer not in EU Trust Lists
+    // The validator does not trust the issuer, or no validator is configured
     Console.WriteLine($"Untrusted issuer: {ex.Message}");
 }
 ```
@@ -823,7 +824,7 @@ See [EUDI Wallet Integration Guide](../guides/eudi-wallet-integration.md) for co
 
 - [ ] Install `SdJwt.Net.Eudiw` package
 - [ ] Configure `ArfProfileValidator`
-- [ ] Set up `EuTrustListResolver` with caching
+- [ ] Implement `IEuIssuerTrustValidator` with cached trusted list data
 - [ ] Implement `PidCredentialHandler` for KYC
 - [ ] Add `QeaaHandler` for attestation verification
 - [ ] Configure RP registration validation

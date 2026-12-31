@@ -55,6 +55,73 @@ public class AuthorizationRequestParserTests
     }
 
     [Fact]
+    public void Parse_WithUnsignedRequestObjectAndDefaultOptions_Throws()
+    {
+        var uri = $"{Oid4VpConstants.AuthorizationRequestScheme}://?request={Uri.EscapeDataString(UnsignedRequestObject)}";
+
+        var exception = Assert.Throws<InvalidOperationException>(() => AuthorizationRequestParser.Parse(uri));
+
+        Assert.Contains("not a signed JWT", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ParseFromRequestUriAsync_WithUnsignedRequestObjectAndDefaultOptions_Throws()
+    {
+        var uri = $"{Oid4VpConstants.AuthorizationRequestScheme}://?request_uri={Uri.EscapeDataString("https://example.com/request-object")}";
+        using var httpClient = new HttpClient(new StubHttpHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(UnsignedRequestObject)
+        }));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => AuthorizationRequestParser.ParseFromRequestUriAsync(uri, httpClient));
+
+        Assert.Contains("not a signed JWT", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Parse_WithJarRequestObjectAndNoConfiguredKey_Throws()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var uri = CreateSignedRequestUri(key);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => AuthorizationRequestParser.Parse(uri));
+
+        Assert.Contains("no TokenValidationParameters or signing key resolver", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Parse_WithJarSigningKeyResolver_VerifiesSignatureByDefault()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var otherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var uri = CreateSignedRequestUri(key);
+
+        var parsed = AuthorizationRequestParser.Parse(uri, OptionsFor(key));
+        var exception = Assert.Throws<InvalidOperationException>(() => AuthorizationRequestParser.Parse(uri, OptionsFor(otherKey)));
+
+        Assert.Equal("https://verifier.example.com", parsed.ClientId);
+        Assert.Contains("signature validation failed", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        static AuthorizationRequestParserOptions OptionsFor(ECDsa ecdsa) =>
+            new()
+            {
+                JarSigningKeyResolver = _ => new ECDsaSecurityKey(ecdsa)
+            };
+    }
+
+    private static string CreateSignedRequestUri(ECDsa key)
+    {
+        var header = new JwtHeader(new SigningCredentials(new ECDsaSecurityKey(key), SecurityAlgorithms.EcdsaSha256))
+        {
+            ["typ"] = Oid4VpConstants.AuthorizationRequestJwtType
+        };
+        var token = new JwtSecurityToken(header, JwtPayload.Deserialize(UnsignedRequestObject));
+        var compact = new JwtSecurityTokenHandler().WriteToken(token);
+        return $"{Oid4VpConstants.AuthorizationRequestScheme}://?request={Uri.EscapeDataString(compact)}";
+    }
+
+    [Fact]
     public void ValidateUri_WithValidDirectRequestUri_ReturnsSuccess()
     {
         // Arrange
@@ -282,7 +349,7 @@ public class AuthorizationRequestParserTests
     }
 
     [Fact]
-    public void Parse_WithJarRequestObject_Succeeds()
+    public void Parse_WithJarRequestObjectAndSignatureValidationDisabled_Succeeds()
     {
         // Arrange
         using var key = ECDsa.Create();
@@ -321,7 +388,10 @@ public class AuthorizationRequestParserTests
         var uri = $"{Oid4VpConstants.AuthorizationRequestScheme}://?request={Uri.EscapeDataString(compact)}";
 
         // Act
-        var parsed = AuthorizationRequestParser.Parse(uri);
+        var parsed = AuthorizationRequestParser.Parse(uri, new()
+        {
+            RequireJarSignatureValidation = false
+        });
 
         // Assert
         Assert.Equal("https://verifier.example.com", parsed.ClientId);
@@ -368,7 +438,11 @@ public class AuthorizationRequestParserTests
         using var httpClient = new HttpClient(handler);
 
         // Act
-        var parsed = await AuthorizationRequestParser.ParseFromRequestUriAsync(outerUri, httpClient);
+        var parsed = await AuthorizationRequestParser.ParseFromRequestUriAsync(
+            outerUri, httpClient, options: new()
+            {
+                RequireJarSignatureValidation = false
+            });
 
         // Assert
         Assert.Equal(HttpMethod.Post, observedMethod);
@@ -519,7 +593,11 @@ public class AuthorizationRequestParserTests
         var uri = $"{Oid4VpConstants.AuthorizationRequestScheme}://?request={Uri.EscapeDataString(compact)}&client_id={Uri.EscapeDataString("https://verifier-b.example.com")}";
 
         // Act & Assert
-        var ex = Assert.Throws<InvalidOperationException>(() => AuthorizationRequestParser.Parse(uri));
+        var ex = Assert.Throws<InvalidOperationException>(() => AuthorizationRequestParser.Parse(
+            uri, new()
+            {
+                JarSigningKeyResolver = _ => signingKey
+            }));
         Assert.Contains("does not match outer authorization request parameter", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 

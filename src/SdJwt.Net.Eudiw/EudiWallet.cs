@@ -10,7 +10,7 @@ namespace SdJwt.Net.Eudiw;
 
 /// <summary>
 /// EU Digital Identity Wallet implementation extending the generic wallet.
-/// Provides eIDAS 2.0 compliance, ARF validation, and EU Trust List integration.
+/// Applies ARF checks and requires a trusted issuer for every credential it stores.
 /// </summary>
 public class EudiWallet : GenericWallet
 {
@@ -98,50 +98,58 @@ public class EudiWallet : GenericWallet
     }
 
     /// <summary>
-    /// Validates issuer against EU Trust List.
+    /// Validates the issuer of a credential with <see cref="EudiWalletOptions.IssuerTrustValidator"/>.
+    /// </summary>
+    /// <param name="credential">The credential to validate.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The trust validation result. The issuer is untrusted if no validator is configured.</returns>
+    public async Task<EuTrustValidationResult> ValidateIssuerTrustAsync(
+        StoredCredential credential,
+        CancellationToken cancellationToken = default)
+    {
+        if (credential == null)
+        {
+            throw new ArgumentNullException(nameof(credential));
+        }
+
+        if (_eudiOptions.IssuerTrustValidator == null)
+        {
+            return EuTrustValidationResult.Untrusted(
+                $"No {nameof(EudiWalletOptions.IssuerTrustValidator)} is configured");
+        }
+
+        return await _eudiOptions.IssuerTrustValidator.ValidateAsync(credential, cancellationToken).ConfigureAwait(false)
+            ?? EuTrustValidationResult.Untrusted("The issuer trust validator returned no result");
+    }
+
+    /// <summary>
+    /// Always returns an untrusted result, because an issuer URL alone does not prove who issued a credential.
     /// </summary>
     /// <param name="issuerUrl">The issuer URL or identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>EU trust validation result.</returns>
+    /// <returns>An untrusted result.</returns>
+    [Obsolete("An issuer URL does not prove trust. Use the overload that takes a StoredCredential.")]
     public Task<EuTrustValidationResult> ValidateIssuerTrustAsync(
         string issuerUrl,
         CancellationToken cancellationToken = default)
     {
-        // Extract country code from issuer URL if possible
-        var countryCode = ExtractCountryCode(issuerUrl);
-
-        if (string.IsNullOrEmpty(countryCode))
-        {
-            return Task.FromResult(EuTrustValidationResult.Untrusted(
-                "Unable to determine issuer country from URL"));
-        }
-
-        if (!_trustListResolver.IsValidMemberState(countryCode))
-        {
-            return Task.FromResult(EuTrustValidationResult.Untrusted(
-                $"Issuer country '{countryCode}' is not an EU member state"));
-        }
-
-        // For now, we trust issuers from valid member states
-        // Full implementation would check against cached LOTL data
-        return Task.FromResult(EuTrustValidationResult.Trusted(countryCode));
+        return Task.FromResult(EuTrustValidationResult.Untrusted(
+            "An issuer URL does not prove trust. Validate the credential instead"));
     }
 
     /// <summary>
-    /// Stores a credential with ARF validation.
+    /// Applies the ARF and issuer trust checks to every credential before it is stored.
     /// </summary>
-    /// <param name="credential">The parsed credential.</param>
-    /// <param name="holderKeyId">Optional holder key ID.</param>
-    /// <param name="documentId">Optional document ID.</param>
+    /// <param name="credential">The credential about to be stored.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The stored credential.</returns>
-    public new async Task<StoredCredential> StoreCredentialAsync(
-        ParsedCredential credential,
-        string? holderKeyId = null,
-        string? documentId = null,
+    /// <exception cref="ArfComplianceException">The credential type is not ARF-compliant.</exception>
+    /// <exception cref="EudiTrustException">The issuer is not trusted.</exception>
+    protected override async Task ValidateBeforeStoreAsync(
+        StoredCredential credential,
         CancellationToken cancellationToken = default)
     {
-        // Validate ARF compliance if enabled
+        await base.ValidateBeforeStoreAsync(credential, cancellationToken).ConfigureAwait(false);
+
         if (_eudiOptions.EnforceArfCompliance)
         {
             var arfResult = _arfValidator.ValidateCredentialType(credential.Type);
@@ -154,21 +162,15 @@ public class EudiWallet : GenericWallet
             }
         }
 
-        // Validate issuer trust if enabled
-        if (_eudiOptions.ValidateIssuerTrust && !string.IsNullOrEmpty(credential.Issuer))
+        if (_eudiOptions.ValidateIssuerTrust)
         {
-            var trustResult = await ValidateIssuerTrustAsync(credential.Issuer, cancellationToken)
-                .ConfigureAwait(false);
-
+            var trustResult = await ValidateIssuerTrustAsync(credential, cancellationToken).ConfigureAwait(false);
             if (!trustResult.IsTrusted)
             {
                 throw new EudiTrustException(
-                    $"Issuer '{credential.Issuer}' is not in EU Trust List: {string.Join(", ", trustResult.Errors)}");
+                    $"Issuer '{credential.Issuer}' is not trusted: {string.Join(", ", trustResult.Errors)}");
             }
         }
-
-        return await base.StoreCredentialAsync(credential, holderKeyId, documentId, cancellationToken)
-            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -180,7 +182,7 @@ public class EudiWallet : GenericWallet
     /// <param name="nonce">Unique nonce.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The VP token.</returns>
-    public new async Task<string> CreatePresentationAsync(
+    public override async Task<string> CreatePresentationAsync(
         string credentialId,
         IReadOnlyList<string> disclosurePaths,
         string audience,
@@ -311,42 +313,5 @@ public class EudiWallet : GenericWallet
             DPoPProofProvider = eudiOptions?.DPoPProofProvider,
             DocumentStatusResolver = eudiOptions?.DocumentStatusResolver
         };
-    }
-
-    private static string? ExtractCountryCode(string? issuerUrl)
-    {
-        if (string.IsNullOrEmpty(issuerUrl))
-        {
-            return null;
-        }
-
-        // Try to extract country code from URL patterns like:
-        // https://pid.de.example.com or https://issuer.gov.de
-        try
-        {
-            var uri = new Uri(issuerUrl);
-            var host = uri.Host.ToUpperInvariant();
-
-            // Check for country code TLD
-            foreach (var memberState in EudiwConstants.MemberStates.All)
-            {
-                if (host.EndsWith($".{memberState}", StringComparison.OrdinalIgnoreCase))
-                {
-                    return memberState;
-                }
-
-                // Check for country code in subdomain (e.g., pid.de.example.com)
-                if (host.Contains($".{memberState}.", StringComparison.OrdinalIgnoreCase))
-                {
-                    return memberState;
-                }
-            }
-
-            return null;
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

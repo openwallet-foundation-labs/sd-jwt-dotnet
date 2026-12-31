@@ -313,6 +313,7 @@ var eudiWallet = new EudiWallet(store, keyManager, eudiOptions: new EudiWalletOp
     // MinimumHaipLevel is a legacy local policy setting;
     // HAIP Final validation is flow/profile based - see HAIP concept page
     ValidateIssuerTrust = true,
+    IssuerTrustValidator = new TrustedListValidator(), // Your IEuIssuerTrustValidator
     SupportedCredentialTypes = new[]
     {
         EudiwConstants.Pid.DocType,
@@ -326,7 +327,7 @@ EUDIW-specific features:
 | Feature                    | Description                                     |
 | -------------------------- | ----------------------------------------------- |
 | ARF-oriented validation    | HAIP-profiled algorithms enforced               |
-| EU Trust List resolution   | Issuers validated against national trust lists  |
+| Issuer trust               | Your validator must accept every issuer         |
 | PID credential handling    | Typed PID model with mandatory claim validation |
 | QEAA handling              | Qualified attestation type enforcement          |
 | RP registration validation | Relying party legitimacy checks                 |

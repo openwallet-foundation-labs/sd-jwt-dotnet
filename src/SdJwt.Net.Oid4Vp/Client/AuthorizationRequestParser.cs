@@ -180,7 +180,8 @@ public static class AuthorizationRequestParser
             if (options.RequireJarSignatureValidation)
             {
                 throw new InvalidOperationException(
-                    "JAR signature validation is required, but the request object is not a signed JWT.");
+                    "JAR signature validation is required, but the request object is not a signed JWT. " +
+                    $"To accept unauthenticated requests, set {nameof(options.RequireJarSignatureValidation)} to false.");
             }
 
             var serializerOptions = new JsonSerializerOptions
@@ -347,6 +348,9 @@ public static class AuthorizationRequestParser
     /// <summary>
     /// Creates an authorization request URI from an AuthorizationRequest object.
     /// </summary>
+    /// <remarks>
+    /// The request is not signed. By default, <see cref="Parse"/> rejects it.
+    /// </remarks>
     /// <param name="request">The authorization request</param>
     /// <returns>The OID4VP URI</returns>
     public static string CreateUri(AuthorizationRequest request)
@@ -525,12 +529,15 @@ public static class AuthorizationRequestParser
 public sealed class AuthorizationRequestParserOptions
 {
     /// <summary>
-    /// Gets or sets a value indicating whether JAR signature validation is required.
+    /// Gets or sets a value indicating whether the request object must be a JWT with a valid signature.
+    /// The default is <see langword="true"/>, which needs <see cref="JarSigningKeyResolver"/> or
+    /// <see cref="JarValidationParameters"/>.
     /// </summary>
-    public bool RequireJarSignatureValidation
-    {
-        get; set;
-    }
+    /// <remarks>
+    /// If this is <see langword="false"/>, the parser accepts unsigned request objects and does not check the signature
+    /// of signed ones. The parsed request is then unauthenticated, and anyone could have written its <c>client_id</c>.
+    /// </remarks>
+    public bool RequireJarSignatureValidation { get; set; } = true;
 
     /// <summary>
     /// Gets or sets optional token validation parameters used when validating JAR signatures.
@@ -543,6 +550,10 @@ public sealed class AuthorizationRequestParserOptions
     /// <summary>
     /// Gets or sets an optional signing key resolver used during JAR signature validation.
     /// </summary>
+    /// <remarks>
+    /// The token is not verified yet. Return only a key that is proven to belong to its <c>client_id</c>, never a key
+    /// taken from the token without checking it.
+    /// </remarks>
     public Func<JwtSecurityToken, SecurityKey?>? JarSigningKeyResolver
     {
         get; set;

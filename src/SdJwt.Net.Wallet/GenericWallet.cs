@@ -804,6 +804,24 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
             throw new ArgumentNullException(nameof(credential));
         }
 
+        // Create stored credential
+        var stored = new StoredCredential
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Format = credential.Format,
+            Type = credential.Type,
+            Issuer = credential.Issuer,
+            Subject = credential.Subject,
+            RawCredential = credential.RawCredential,
+            IssuedAt = credential.IssuedAt,
+            ExpiresAt = credential.ExpiresAt,
+            Status = DetermineStatus(credential),
+            HolderKeyId = holderKeyId,
+            DocumentId = documentId
+        };
+
+        await ValidateBeforeStoreAsync(stored, cancellationToken).ConfigureAwait(false);
+
         // Validate if configured
         if (_options.ValidateOnAdd && !string.IsNullOrEmpty(credential.Format))
         {
@@ -820,22 +838,6 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
                 }
             }
         }
-
-        // Create stored credential
-        var stored = new StoredCredential
-        {
-            Id = Guid.NewGuid().ToString("N"),
-            Format = credential.Format,
-            Type = credential.Type,
-            Issuer = credential.Issuer,
-            Subject = credential.Subject,
-            RawCredential = credential.RawCredential,
-            IssuedAt = credential.IssuedAt,
-            ExpiresAt = credential.ExpiresAt,
-            Status = DetermineStatus(credential),
-            HolderKeyId = holderKeyId,
-            DocumentId = documentId
-        };
 
         // Store the credential
         var id = await _store.StoreAsync(stored, cancellationToken).ConfigureAwait(false);
@@ -916,7 +918,7 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
     }
 
     /// <inheritdoc/>
-    public async Task<string> CreatePresentationAsync(
+    public virtual async Task<string> CreatePresentationAsync(
         string credentialId,
         IReadOnlyList<string> disclosurePaths,
         string audience,
@@ -1260,6 +1262,17 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
         };
     }
 
+    /// <summary>
+    /// Called before any credential is stored, whether it was added directly or issued through OpenID4VCI.
+    /// Override it to apply more checks, and throw to reject the credential.
+    /// </summary>
+    /// <param name="credential">The credential about to be stored.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the credential is accepted.</returns>
+    protected virtual Task ValidateBeforeStoreAsync(
+        StoredCredential credential,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     private async Task<IssuanceResult> StoreIssuedCredentialsAsync(
         IssuanceResult issuanceResult,
         CancellationToken cancellationToken)
@@ -1267,6 +1280,12 @@ public class GenericWallet : ICredentialManager, IBatchCredentialManager
         if (!issuanceResult.IsSuccessful || issuanceResult.Credentials.Count == 0)
         {
             return issuanceResult;
+        }
+
+        // Check every credential first, so that one rejected credential leaves nothing stored
+        foreach (var issuedCredential in issuanceResult.Credentials)
+        {
+            await ValidateBeforeStoreAsync(issuedCredential, cancellationToken).ConfigureAwait(false);
         }
 
         var storedCredentials = new List<StoredCredential>(issuanceResult.Credentials.Count);

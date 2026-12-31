@@ -45,7 +45,7 @@ EUDIW-style ecosystems under eIDAS 2.0 / ARF concepts require:
 
 - ARF-oriented algorithm policy: only ES256/ES384/ES512 algorithms
 - HAIP Final flow/profile validation for the selected wallet capabilities
-- EU Trust Lists: issuer validation via LOTL
+- EU Trust Lists: issuer validation via LOTL, which your application supplies as an `IEuIssuerTrustValidator`
 - PID/mDL support: core credential formats
 
 ## 1. Create an EUDIW-style reference wallet
@@ -72,8 +72,8 @@ var options = new EudiWalletOptions
     WalletId = "citizen-wallet-001",
     DisplayName = "My EU Wallet",
     EnforceArfValidation = true,
-    ValidateIssuerTrust = true,              // Validate against EU Trust Lists
-    TrustListCacheHours = 6,                 // Cache LOTL for 6 hours
+    ValidateIssuerTrust = true,              // Reject credentials from untrusted issuers
+    IssuerTrustValidator = new TrustedListValidator(), // Your validator, see step 7
     SupportedCredentialTypes = new[]
     {
         EudiwConstants.Pid.DocType,          // Person Identification Data
@@ -190,28 +190,35 @@ Console.WriteLine($"Supported: {memberStates.Count} member states"); // 27
 
 ## 7. Validate issuer trust
 
-Issuers must appear in EU Trust Lists:
+The package does not download or evaluate EU Trust Lists. Supply an `IEuIssuerTrustValidator` that does:
 
 ```csharp
-// German PID provider
-var trustResult = await wallet.ValidateIssuerTrustAsync(
-    "https://pid-provider.bundesdruckerei.de");
+using SdJwt.Net.Eudiw;
+using SdJwt.Net.Eudiw.TrustFramework;
+using SdJwt.Net.Wallet.Core;
 
-if (trustResult.IsTrusted)
+public sealed class TrustedListValidator : IEuIssuerTrustValidator
 {
-    Console.WriteLine($"Country: {trustResult.MemberState}");    // DE
-    Console.WriteLine($"Type: {trustResult.ServiceType}");       // QualifiedAttestation
-}
+    public async Task<EuTrustValidationResult> ValidateAsync(
+        StoredCredential credential, CancellationToken cancellationToken = default)
+    {
+        // Your code: verify the signature of RawCredential with a certificate that chains to a trusted list entry
+        var provider = await FindTrustedSignerAsync(credential.RawCredential, cancellationToken);
 
-// Non-EU issuer
-var untrustedResult = await wallet.ValidateIssuerTrustAsync(
-    "https://issuer.example.com");
-
-if (!untrustedResult.IsTrusted)
-{
-    Console.WriteLine($"Errors: {string.Join(", ", untrustedResult.Errors)}");
+        return provider is null
+            ? EuTrustValidationResult.Untrusted("The signer is not on a trusted list")
+            : EuTrustValidationResult.Trusted(provider.MemberState, provider.ServiceType);
+    }
 }
 ```
+
+```csharp
+var options = new EudiWalletOptions { IssuerTrustValidator = new TrustedListValidator() };
+```
+
+- The wallet runs the validator before it stores any credential, including credentials issued through OpenID4VCI. It throws `EudiTrustException` if the issuer is not trusted.
+- Without a validator, the wallet rejects every credential. Set `ValidateIssuerTrust = false` only if another component checks the issuer.
+- Do not decide on `credential.Issuer` alone. It is unverified, and anyone can write any issuer name or domain there.
 
 ## 8. Store credentials with enforcement
 
@@ -231,7 +238,7 @@ catch (ArfComplianceException ex)
 }
 catch (EudiTrustException ex)
 {
-    // Issuer not in EU Trust List
+    // The validator does not trust the issuer, or no validator is configured
     Console.WriteLine($"Trust Error: {ex.Message}");
 }
 ```
@@ -302,7 +309,7 @@ try
 }
 catch (EudiTrustException ex)
 {
-    // Issuer not trusted by EU Trust Lists
+    // The validator does not trust the issuer, or no validator is configured
     Console.WriteLine($"Trust failure: {ex.Message}");
 }
 ```
@@ -311,7 +318,7 @@ catch (EudiTrustException ex)
 
 - Keep `EnforceArfValidation = true` in production.
 - Set `RequireHardwareKeys = true` for high-assurance scenarios.
-- Choose an appropriate `TrustListCacheHours` to balance freshness and performance.
+- Verify the credential signature in your `IEuIssuerTrustValidator`, and refresh its trusted list data regularly.
 - Validate credentials before storing or presenting.
 - Audit all trust validation results for compliance.
 - Catch both `ArfComplianceException` and `EudiTrustException` explicitly.

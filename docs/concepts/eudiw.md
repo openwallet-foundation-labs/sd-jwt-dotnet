@@ -132,7 +132,8 @@ SdJwt.Net.Eudiw/
       RpRegistration.cs          # RP registration model
       RpRegistrationValidator.cs # RP validation logic
    TrustFramework/
-      EuTrustListResolver.cs     # EU Trust List integration
+      EuTrustListResolver.cs     # Member state codes and trust list URLs
+      IEuIssuerTrustValidator.cs # Issuer trust decision, supplied by the application
       TrustedServiceProvider.cs  # TSP model
       TrustServiceType.cs        # TSP type enumeration
       TrustValidationResult.cs   # Trust validation result
@@ -292,35 +293,37 @@ else
 }
 ```
 
-#### EuTrustListResolver
+#### Issuer trust
 
-Resolves and validates issuers against EU Trust Lists:
+The package does not download or evaluate EU Trust Lists. Supply an `IEuIssuerTrustValidator` that does:
 
 ```csharp
+using SdJwt.Net.Eudiw;
 using SdJwt.Net.Eudiw.TrustFramework;
+using SdJwt.Net.Wallet.Core;
 
-var resolver = new EuTrustListResolver();
-
-// Resolve Trust Service Provider
-var tsp = await resolver.ResolveAsync(
-    issuerIdentifier: "https://pid.bundesdruckerei.de",
-    memberState: "DE"
-);
-
-if (tsp != null)
+public sealed class TrustedListValidator : IEuIssuerTrustValidator
 {
-    Console.WriteLine($"TSP: {tsp.Name}");
-    Console.WriteLine($"Service Type: {tsp.ServiceType}");
-    Console.WriteLine($"Status: {tsp.Status}");
-
-    // Validate trust chain
-    var trustResult = await resolver.ValidateTrustChainAsync(tsp);
-    if (trustResult.IsValid)
+    public async Task<EuTrustValidationResult> ValidateAsync(
+        StoredCredential credential, CancellationToken cancellationToken = default)
     {
-        Console.WriteLine("Issuer is trusted under EU Trust Lists");
+        // Your code: verify the signature of RawCredential with a certificate that chains to a trusted list entry
+        var provider = await FindTrustedSignerAsync(credential.RawCredential, cancellationToken);
+
+        return provider is null
+            ? EuTrustValidationResult.Untrusted("The signer is not on a trusted list")
+            : EuTrustValidationResult.Trusted(provider.MemberState, provider.ServiceType);
     }
 }
 ```
+
+```csharp
+var options = new EudiWalletOptions { IssuerTrustValidator = new TrustedListValidator() };
+```
+
+- The wallet runs the validator before it stores any credential, including credentials issued through OpenID4VCI. It throws `EudiTrustException` if the issuer is not trusted.
+- Without a validator, the wallet rejects every credential. Set `ValidateIssuerTrust = false` only if another component checks the issuer.
+- Do not decide on `credential.Issuer` alone. It is unverified, and anyone can write any issuer name or domain there.
 
 ## Credential types
 
@@ -481,44 +484,7 @@ graph TD
 
 ### Trust validation
 
-```csharp
-using SdJwt.Net.Eudiw.TrustFramework;
-
-public class EuTrustService
-{
-    private readonly EuTrustListResolver _resolver;
-
-    public async Task<TrustValidationResult> ValidateIssuerAsync(
-        string issuerIdentifier,
-        ArfCredentialType expectedType)
-    {
-        // Resolve TSP from Trust Lists
-        var tsp = await _resolver.ResolveAsync(issuerIdentifier);
-
-        if (tsp == null)
-        {
-            return TrustValidationResult.Failed("Issuer not found in EU Trust Lists");
-        }
-
-        // Validate TSP is authorized for credential type
-        var authorizedTypes = GetAuthorizedTypes(tsp.ServiceType);
-        if (!authorizedTypes.Contains(expectedType))
-        {
-            return TrustValidationResult.Failed(
-                $"TSP not authorized to issue {expectedType} credentials");
-        }
-
-        // Validate TSP status
-        if (tsp.Status != TspStatus.Granted)
-        {
-            return TrustValidationResult.Failed($"TSP status: {tsp.Status}");
-        }
-
-        // Validate certificate chain
-        return await _resolver.ValidateTrustChainAsync(tsp);
-    }
-}
-```
+The package does not evaluate these lists. See [Issuer trust](#issuer-trust) for the validator that your application supplies.
 
 ## Integration with other packages
 
@@ -687,6 +653,7 @@ var options = new EudiWalletOptions
     // MinimumHaipLevel is a legacy local policy setting;
     // HAIP Final validation is flow/profile based - see HAIP concept page
     ValidateIssuerTrust = true,
+    IssuerTrustValidator = new TrustedListValidator(), // Your IEuIssuerTrustValidator
     SupportedCredentialTypes = new[]
     {
         EudiwConstants.Pid.DocType,
@@ -744,17 +711,18 @@ if (result.IsValid)
 
 ### Issuer trust validation
 
-```csharp
-// Validate issuer against EU Trust List
-var trustResult = await wallet.ValidateIssuerTrustAsync(
-    "https://pid-provider.bundesdruckerei.de");
+`StoreCredentialAsync` runs this check for you. To run it without storing the credential:
 
-if (trustResult.IsTrusted)
+```csharp
+var trustResult = await wallet.ValidateIssuerTrustAsync(storedCredential);
+
+if (!trustResult.IsTrusted)
 {
-    Console.WriteLine($"Member State: {trustResult.MemberState}"); // "DE"
-    Console.WriteLine($"Service Type: {trustResult.ServiceType}");
+    Console.WriteLine($"Errors: {string.Join(", ", trustResult.Errors)}");
 }
 ```
+
+The overload that takes an issuer URL is obsolete and always returns an untrusted result.
 
 ### Member state validation
 

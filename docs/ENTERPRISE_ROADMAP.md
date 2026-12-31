@@ -150,13 +150,13 @@ ARF-oriented reference helpers for PID/mDL validation patterns and EU trust-list
 
 **Package**: `SdJwt.Net.Eudiw`
 
-| Component                 | Description                                              | Status      |
-| ------------------------- | -------------------------------------------------------- | ----------- |
-| `ArfProfileValidator`     | Validate configured ARF-oriented reference policy        | Implemented |
-| `IEuTrustListResolver`    | Reference integration point for EU trust list validation | Implemented |
-| `PidCredentialHandler`    | PID credential processing                                | Implemented |
-| `QeaaHandler`             | Reference integration point for QEAA handling            | Implemented |
-| `RpRegistrationValidator` | Reference integration point for EU RP registration       | Implemented |
+| Component                 | Description                                           | Status      |
+| ------------------------- | ----------------------------------------------------- | ----------- |
+| `ArfProfileValidator`     | Validate configured ARF-oriented reference policy     | Implemented |
+| `IEuIssuerTrustValidator` | Integration point for an application trust list check | Implemented |
+| `PidCredentialHandler`    | PID credential processing                             | Implemented |
+| `QeaaHandler`             | Reference integration point for QEAA handling         | Implemented |
+| `RpRegistrationValidator` | Reference integration point for EU RP registration    | Implemented |
 
 The `ArfProfileValidator` uses `ArfValidationResult.IsValid` to indicate whether a credential satisfies the configured validation policy. For detailed API design, see the [EUDIW concepts](concepts/eudiw.md).
 

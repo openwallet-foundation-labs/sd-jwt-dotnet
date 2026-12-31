@@ -7,7 +7,7 @@ EUDIW / ARF reference helpers for the SD-JWT .NET ecosystem.
 This package provides reference models, configuration, and validation helpers for EUDIW-style ecosystems under eIDAS 2.0 / ARF concepts:
 
 -   **ARF-Oriented Validation**: Architecture Reference Framework helper checks
--   **EU Trust Lists**: LOTL integration and issuer trust validation
+-   **Issuer Trust**: Rejects credentials unless your `IEuIssuerTrustValidator` trusts the issuer. The package does not download EU Trust Lists
 -   **PID Handling**: Person Identification Data credential processing
 -   **QEAA/EAA**: Qualified and non-qualified attestation support
 -   **RP Registration**: Relying Party registration validation
@@ -120,6 +120,7 @@ var options = new EudiWalletOptions
     EnforceArfCompliance = true,
     MinimumHaipLevel = 2,
     ValidateIssuerTrust = true,
+    IssuerTrustValidator = new TrustedListValidator(), // Your IEuIssuerTrustValidator
     SupportedCredentialTypes = new[]
     {
         EudiwConstants.Pid.DocType,
@@ -144,7 +145,11 @@ try
 }
 catch (ArfComplianceException ex)
 {
-    // Algorithm or format is not allowed by the configured ARF-oriented policy
+    // Credential type is not allowed by the configured ARF-oriented policy
+}
+catch (EudiTrustException ex)
+{
+    // The validator does not trust the issuer, or no validator is configured
 }
 
 // Find PID/mDL credentials
@@ -155,6 +160,34 @@ var mdlCredentials = await wallet.FindMdlCredentialsAsync();
 var presentation = await wallet.CreatePresentationAsync(
     credentialId, disclosurePaths, audience, nonce);
 ```
+
+### Issuer Trust
+
+The package does not download or evaluate EU Trust Lists. Supply an `IEuIssuerTrustValidator` that does:
+
+```csharp
+using SdJwt.Net.Eudiw;
+using SdJwt.Net.Eudiw.TrustFramework;
+using SdJwt.Net.Wallet.Core;
+
+public sealed class TrustedListValidator : IEuIssuerTrustValidator
+{
+    public async Task<EuTrustValidationResult> ValidateAsync(
+        StoredCredential credential, CancellationToken cancellationToken = default)
+    {
+        // Your code: verify the signature of RawCredential with a certificate that chains to a trusted list entry
+        var provider = await FindTrustedSignerAsync(credential.RawCredential, cancellationToken);
+
+        return provider is null
+            ? EuTrustValidationResult.Untrusted("The signer is not on a trusted list")
+            : EuTrustValidationResult.Trusted(provider.MemberState, provider.ServiceType);
+    }
+}
+```
+
+-   The wallet runs the validator before it stores any credential, including credentials issued through OpenID4VCI. It throws `EudiTrustException` if the issuer is not trusted.
+-   Without a validator, the wallet rejects every credential. Set `ValidateIssuerTrust = false` only if another component checks the issuer.
+-   Do not decide on `credential.Issuer` alone. It is unverified, and anyone can write any issuer name or domain there.
 
 ## Credential Types
 

@@ -41,6 +41,11 @@ public class HybridStatusOptions
     /// Timeout for parallel operations when using Parallel strategy.
     /// Default is 10 seconds.
     /// </summary>
+    /// <remarks>
+    /// Applies to both the Status List check and the introspection request, including retries of the Status List
+    /// request. If neither gives a result in time, the check throws <see cref="InvalidOperationException"/>.
+    /// Key resolution callbacks take no token, so the timeout cannot interrupt them.
+    /// </remarks>
     public TimeSpan ParallelTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>

@@ -290,6 +290,9 @@ public class HybridStatusChecker : IDisposable
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(_options.ParallelTimeout);
 
+        // Read the token now: a check can still be running after this method returns and disposes the source
+        var timeoutToken = cts.Token;
+
         var tasks = new List<Task<HybridStatusResult>>();
 
         if (_statusListVerifier != null)
@@ -301,9 +304,9 @@ public class HybridStatusChecker : IDisposable
                     issuerKeyProvider,
                     _options.StatusListOptions,
                     null,
-                    cancellationToken);
+                    timeoutToken);
                 return HybridStatusResult.FromStatusListResult(result);
-            }, cts.Token));
+            }, timeoutToken));
         }
 
         if (_introspectionClient != null && !string.IsNullOrEmpty(token))
@@ -312,9 +315,9 @@ public class HybridStatusChecker : IDisposable
             {
                 var result = await _introspectionClient.IntrospectAsync(
                     token,
-                    cancellationToken: cts.Token);
+                    cancellationToken: timeoutToken);
                 return HybridStatusResult.FromIntrospectionResult(result);
-            }, cts.Token));
+            }, timeoutToken));
         }
 
         // Return the first completed check that did not fail. A successful check that

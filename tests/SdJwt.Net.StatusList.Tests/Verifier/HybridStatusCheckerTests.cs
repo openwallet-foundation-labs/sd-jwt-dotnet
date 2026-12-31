@@ -231,6 +231,47 @@ public class HybridStatusCheckerTests
         result.Status.Should().Be(StatusType.Valid);
     }
 
+    [Theory]
+    [InlineData(HybridStrategy.StatusListOnly, "test-token")]
+    [InlineData(HybridStrategy.PreferStatusList, "test-token")]
+    [InlineData(HybridStrategy.PreferStatusList, null)]
+    [InlineData(HybridStrategy.PreferIntrospection, "test-token")]
+    [InlineData(HybridStrategy.Parallel, "test-token")]
+    [InlineData(HybridStrategy.Parallel, null)]
+    public async Task CheckStatusAsync_CancelledDuringStatusListRequest_ThrowsOperationCanceled(HybridStrategy strategy, string? token)
+    {
+        // Arrange - introspection fails, so only the status list request can still be running
+        using var cts = new CancellationTokenSource();
+        var statusListHandler = new HangingHandler();
+        using var statusListClient = new HttpClient(statusListHandler);
+        using var verifier = new StatusListVerifier(statusListClient);
+        using var introspectionClient = CreateMockHttpClient("{}", HttpStatusCode.InternalServerError);
+        var options = new HybridStatusOptions
+        {
+            Strategy = strategy,
+            IntrospectionEndpoint = IntrospectionEndpoint,
+            FallbackOnError = true,
+            StatusListOptions = new StatusListOptions
+            {
+                EnableStatusChecking = true,
+                ValidateStatusListIssuer = false,
+                FailOnStatusCheckError = false
+            }
+        };
+        var statusClaim = new StatusClaim { StatusList = new StatusListReference { Uri = StatusListUri, Index = 0 } };
+        using var checker = new HybridStatusChecker(options, verifier, introspectionClient);
+
+        // Act
+        var check = checker.CheckStatusAsync(statusClaim, _ => Task.FromResult(_issuerKey), token, cts.Token);
+        await statusListHandler.Started.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+        var act = () => check.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        var exception = (await act.Should().ThrowAsync<OperationCanceledException>()).Which;
+        exception.CancellationToken.Should().Be(cts.Token);
+    }
+
     #endregion
 
     #region Caching Tests
@@ -335,6 +376,20 @@ public class HybridStatusCheckerTests
     {
         var handler = new MockHttpMessageHandler(responseContent, statusCode, requestCallback);
         return new HttpClient(handler);
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable");
+        }
     }
 
     private class MockHttpMessageHandler : HttpMessageHandler

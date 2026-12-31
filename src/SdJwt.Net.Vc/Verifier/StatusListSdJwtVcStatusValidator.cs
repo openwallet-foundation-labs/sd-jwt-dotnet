@@ -74,7 +74,7 @@ public sealed class StatusListSdJwtVcStatusValidator : ISdJwtVcStatusValidator, 
         }
 
         var result = await _statusListVerifier
-            .CheckStatusAsync(parsedStatusClaim, _issuerKeyProvider, _options, credentialIssuer)
+            .CheckStatusAsync(parsedStatusClaim, _issuerKeyProvider, _options, credentialIssuer, cancellationToken)
             .ConfigureAwait(false);
         return result.Status == StatusType.Valid;
     }

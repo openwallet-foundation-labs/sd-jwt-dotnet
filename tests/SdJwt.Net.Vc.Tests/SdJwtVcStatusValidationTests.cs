@@ -110,6 +110,47 @@ public class SdJwtVcStatusValidationTests : TestBase
         Assert.False(isValid);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsync_CancelledDuringRequest_ThrowsOperationCanceled(bool failOnError)
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var handler = new HangingHandler();
+        using var statusHttp = new HttpClient(handler);
+        using var statusValidator = new StatusListSdJwtVcStatusValidator(
+            _ => Task.FromResult<SecurityKey>(IssuerSigningKey),
+            new StatusListOptions { CredentialIssuer = TrustedIssuer, FailOnStatusCheckError = failOnError },
+            statusHttp);
+        var statusClaim = new SdJwtVcIssuer(IssuerSigningKey, IssuerSigningAlgorithm)
+            .CreateStatusReference("https://status.example.com/lists/3", 0);
+
+        // Act
+        var validation = statusValidator.ValidateAsync(statusClaim, cts.Token);
+        await handler.Started.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+
+        // Assert
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => validation.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(cts.Token, exception.CancellationToken);
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable");
+        }
+    }
+
     private sealed class StubHttpHandler(Dictionary<string, HttpResponseMessage> responses) : HttpMessageHandler
     {
         private readonly Dictionary<string, HttpResponseMessage> _responses = responses;

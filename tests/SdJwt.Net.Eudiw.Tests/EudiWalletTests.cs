@@ -295,37 +295,6 @@ public class EudiWalletTests
 
     #endregion
 
-    #region Trust Validation Tests
-
-    [Fact]
-    public async Task ValidateIssuerTrustAsync_WithEuMemberStateIssuer_ReturnsTrusted()
-    {
-        // Arrange
-        var issuerUrl = "https://pid-provider.bundesdruckerei.de";
-
-        // Act
-        var result = await _wallet.ValidateIssuerTrustAsync(issuerUrl);
-
-        // Assert
-        result.IsTrusted.Should().BeTrue();
-        result.MemberState.Should().Be("DE");
-    }
-
-    [Fact]
-    public async Task ValidateIssuerTrustAsync_WithNonEuIssuer_ReturnsUntrusted()
-    {
-        // Arrange
-        var issuerUrl = "https://issuer.example.com";
-
-        // Act
-        var result = await _wallet.ValidateIssuerTrustAsync(issuerUrl);
-
-        // Assert
-        result.IsTrusted.Should().BeFalse();
-    }
-
-    #endregion
-
     #region Trust List Cache Tests
 
     [Fact]

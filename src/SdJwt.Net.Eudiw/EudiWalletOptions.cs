@@ -1,3 +1,4 @@
+using SdJwt.Net.Eudiw.TrustFramework;
 using SdJwt.Net.Wallet.Attestation;
 using SdJwt.Net.Wallet.Audit;
 using SdJwt.Net.Wallet.Protocols;
@@ -65,9 +66,19 @@ public class EudiWalletOptions
     public bool ValidateOnAdd { get; set; } = true;
 
     /// <summary>
-    /// Whether to validate issuer against EU Trust List.
+    /// Whether a credential must have a trusted issuer to be stored. This requires <see cref="IssuerTrustValidator"/>;
+    /// without one, every credential is rejected.
     /// </summary>
     public bool ValidateIssuerTrust { get; set; } = true;
+
+    /// <summary>
+    /// Decides whether the issuer of a credential is trusted. This package does not download or evaluate trusted lists,
+    /// so the application must supply the validator.
+    /// </summary>
+    public IEuIssuerTrustValidator? IssuerTrustValidator
+    {
+        get; set;
+    }
 
     /// <summary>
     /// Preferred language for error messages and UI (ISO 639-1).

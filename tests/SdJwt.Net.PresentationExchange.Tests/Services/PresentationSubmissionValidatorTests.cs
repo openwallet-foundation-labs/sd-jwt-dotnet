@@ -57,6 +57,56 @@ public class PresentationSubmissionValidatorTests
         Assert.Contains(result.Errors, error => error.Code == "constraints_not_satisfied");
     }
 
+    [Theory]
+    [InlineData("required", true, true)]
+    [InlineData("required", false, false)]
+    [InlineData("preferred", true, true)]
+    [InlineData("preferred", false, true)]
+    public async Task ValidateAsync_WithLimitDisclosure_UsesCallerKnowledgeOfSelectiveDisclosure(
+        string limitDisclosure,
+        bool isSelectivelyDisclosable,
+        bool expectedValid)
+    {
+        var definition = CreateDefinition();
+        definition.InputDescriptors[0].Constraints!.LimitDisclosure = limitDisclosure;
+
+        var result = await CreateValidator().ValidateAsync(
+            definition, CreateSubmission(), EmployeeEnvelope, isSelectivelyDisclosable);
+
+        Assert.Equal(expectedValid, result.IsValid);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WithRequiredLimitDisclosureAndPlainPayload_ReturnsInvalidByDefault()
+    {
+        var definition = CreateDefinition();
+        definition.InputDescriptors[0].Constraints!.LimitDisclosure = "required";
+
+        var result = await CreateValidator().ValidateAsync(definition, CreateSubmission(), EmployeeEnvelope);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, error => error.Code == "constraints_not_satisfied");
+    }
+
+    private const string EmployeeEnvelope =
+        """{"type":["VerifiableCredential","EmployeeCredential"],"issuer":"did:example:issuer"}""";
+
+    private static PresentationSubmission CreateSubmission()
+    {
+        return PresentationSubmission.Create(
+            "submission-1",
+            "definition-1",
+            new[]
+            {
+                new InputDescriptorMapping
+                {
+                    Id = "employee_id",
+                    Format = PresentationExchangeConstants.Formats.JwtVc,
+                    Path = "$"
+                }
+            });
+    }
+
     private static PresentationSubmissionValidator CreateValidator()
     {
         var jsonPathEvaluator = new JsonPathEvaluator(NullLogger<JsonPathEvaluator>.Instance);

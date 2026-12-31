@@ -179,6 +179,47 @@ public sealed class VpTokenValidatorPresentationExchangeTests : IDisposable
         secondWithheld.Error.Should().Contain("input-1");
     }
 
+    [Theory]
+    [InlineData("required", true)]
+    [InlineData("required", false)]
+    [InlineData("preferred", true)]
+    [InlineData("preferred", false)]
+    public async Task ValidateAsync_WithPexLimitDisclosure_AcceptsSdJwt(string limitDisclosure, bool useSdJwtVcValidation)
+    {
+        var result = await ValidateAsync(
+            PexField.Create("$.address.locality"),
+            [CreatePresentation(disclosure => disclosure.ClaimName == "locality")],
+            ["$"],
+            useSdJwtVcValidation,
+            limitDisclosure);
+
+        result.IsValid.Should().BeTrue(result.Error);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WithRequiredPexLimitDisclosureAcrossTwoTokens_Succeeds()
+    {
+        var token = CreatePresentation(_ => true);
+
+        var result = await ValidateAsync(
+            PexField.Create("$.given_name"), [token, token], ["$[0]", "$[1]"], limitDisclosure: "required");
+
+        result.IsValid.Should().BeTrue(result.Error);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WithRequiredPexLimitDisclosureAndUndisclosedClaim_Fails()
+    {
+        var result = await ValidateAsync(
+            PexField.Create("$.given_name"),
+            [CreatePresentation(disclosure => disclosure.ClaimName != "given_name")],
+            ["$"],
+            limitDisclosure: "required");
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("constraints_not_satisfied");
+    }
+
     [Fact]
     public async Task ValidateAsync_WithPexDefinition_KeepsClaimsAsStrings()
     {
@@ -203,8 +244,11 @@ public sealed class VpTokenValidatorPresentationExchangeTests : IDisposable
         PexField field,
         string[] tokens,
         string[] descriptorPaths,
-        bool useSdJwtVcValidation = true)
+        bool useSdJwtVcValidation = true,
+        string? limitDisclosure = null)
     {
+        var constraints = PexConstraints.Create(field);
+        constraints.LimitDisclosure = limitDisclosure;
         var response = new AuthorizationResponse
         {
             VpToken = tokens,
@@ -231,7 +275,7 @@ public sealed class VpTokenValidatorPresentationExchangeTests : IDisposable
                 .Select((_, index) => new PexInputDescriptor
                 {
                     Id = $"input-{index}",
-                    Constraints = PexConstraints.Create(field)
+                    Constraints = constraints
                 })
                 .ToArray()
         };

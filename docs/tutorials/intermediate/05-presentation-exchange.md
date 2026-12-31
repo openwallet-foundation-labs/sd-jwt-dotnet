@@ -263,13 +263,18 @@ var submissionValidator = new PresentationSubmissionValidator(
 var result = await submissionValidator.ValidateAsync(
     definition,
     submission,
-    verifiedClaims);
+    verifiedClaims,
+    isSelectivelyDisclosable: true); // Verified as SD-JWT
 
 if (!result.IsValid)
 {
     throw new InvalidOperationException(result.Errors[0].Message);
 }
 ```
+
+Verified claims no longer show that they came from an SD-JWT. When `LimitDisclosure` is `"required"`, pass
+`isSelectivelyDisclosable: true`, but only if you verified every credential as an SD-JWT. `VpTokenValidator` does this
+for you.
 
 ## Run the sample
 

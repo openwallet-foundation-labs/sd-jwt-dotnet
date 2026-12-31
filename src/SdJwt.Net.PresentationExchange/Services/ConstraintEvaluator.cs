@@ -42,10 +42,29 @@ public class ConstraintEvaluator
     /// <param name="constraints">The constraints to check</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>A task that represents the constraint evaluation result</returns>
-    public async Task<ConstraintEvaluationResult> EvaluateAsync(
+    public Task<ConstraintEvaluationResult> EvaluateAsync(
         object credential,
         Constraints constraints,
         CancellationToken cancellationToken = default)
+    {
+        return EvaluateAsync(credential, constraints, isSelectivelyDisclosable: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Evaluates whether a credential satisfies the given constraints.
+    /// </summary>
+    /// <param name="credential">The credential to evaluate</param>
+    /// <param name="constraints">The constraints to check</param>
+    /// <param name="isSelectivelyDisclosable">
+    /// True if the caller knows that the credential supports selective disclosure; false to detect it from the credential
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>A task that represents the constraint evaluation result</returns>
+    internal async Task<ConstraintEvaluationResult> EvaluateAsync(
+        object credential,
+        Constraints constraints,
+        bool isSelectivelyDisclosable,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -76,7 +95,9 @@ public class ConstraintEvaluator
             // Evaluate limit disclosure requirements
             if (!string.IsNullOrEmpty(constraints.LimitDisclosure))
             {
-                var limitDisclosureResult = EvaluateLimitDisclosure(credential, constraints.LimitDisclosure);
+                var limitDisclosureResult = EvaluateLimitDisclosure(
+                    isSelectivelyDisclosable || CheckSelectiveDisclosureSupport(credential),
+                    constraints.LimitDisclosure);
                 result.MergeDisclosureResult(limitDisclosureResult);
             }
 
@@ -198,18 +219,15 @@ public class ConstraintEvaluator
     /// <summary>
     /// Evaluates limit disclosure requirements.
     /// </summary>
-    /// <param name="credential">The credential to evaluate</param>
+    /// <param name="supportsSelectiveDisclosure">Whether the credential supports selective disclosure</param>
     /// <param name="limitDisclosure">The limit disclosure requirement</param>
     /// <returns>The evaluation result</returns>
-    private DisclosureEvaluationResult EvaluateLimitDisclosure(object credential, string limitDisclosure)
+    private DisclosureEvaluationResult EvaluateLimitDisclosure(bool supportsSelectiveDisclosure, string limitDisclosure)
     {
         var result = new DisclosureEvaluationResult();
 
         try
         {
-            // Check if the credential supports selective disclosure
-            var supportsSelectiveDisclosure = CheckSelectiveDisclosureSupport(credential);
-
             if (limitDisclosure == "required" && !supportsSelectiveDisclosure)
             {
                 result.AddError("SELECTIVE_DISCLOSURE_REQUIRED", "Credential must support selective disclosure but doesn't");

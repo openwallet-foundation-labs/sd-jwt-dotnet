@@ -245,34 +245,6 @@ public class MdocVerifierTests : TestBase
     }
 
     [Fact]
-    public void VerifyDocument_WithDeviceMacNull_AndDeviceSignatureNull_SkipsDeviceVerification()
-    {
-        // Arrange - a document with DeviceSigned but no auth and no SessionTranscript
-        // The verifier skips device signature verification when DeviceAuth has no data
-        var options = new MdocVerificationOptions
-        {
-            VerifyDeviceSignature = true,
-            VerifyCertificateChain = false
-        };
-        var verifier = new MdocVerifier(options);
-        var document = new Document
-        {
-            DocType = MdlDocType,
-            IssuerSigned = new IssuerSigned(),
-            DeviceSigned = new DeviceSigned
-            {
-                DeviceAuth = new DeviceAuth()
-            }
-        };
-
-        // Act - no SessionTranscript provided, so device verification is skipped
-        var result = verifier.VerifyDocument(document);
-
-        // Assert - device sig verification was skipped, not failed
-        result.DeviceSignatureValid.Should().BeTrue();
-    }
-
-    [Fact]
     public void MdocVerificationOptions_TrustedIssuers_DefaultsToEmpty()
     {
         // Act

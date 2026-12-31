@@ -105,12 +105,12 @@ public class MdocIssuer
             Status = _options.Status
         };
 
-        // Add device key if provided
+        // Add device key if provided. The MSO is public, so never write the private part of the key.
         if (_deviceKey != null)
         {
             mso.DeviceKeyInfo = new DeviceKeyInfo
             {
-                DeviceKey = _deviceKey.ToCbor()
+                DeviceKey = _deviceKey.GetPublicKey().ToCbor()
             };
         }
 

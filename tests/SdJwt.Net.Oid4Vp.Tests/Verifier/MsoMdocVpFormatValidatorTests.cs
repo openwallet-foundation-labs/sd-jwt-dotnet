@@ -1,5 +1,11 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using FluentAssertions;
 using Microsoft.IdentityModel.Tokens;
+using SdJwt.Net.Mdoc.Cose;
+using SdJwt.Net.Mdoc.Handover;
+using SdJwt.Net.Mdoc.Holder;
+using SdJwt.Net.Mdoc.Issuer;
 using SdJwt.Net.Mdoc.Models;
 using SdJwt.Net.Mdoc.Verifier;
 using SdJwt.Net.Oid4Vp.Models;
@@ -12,6 +18,13 @@ namespace SdJwt.Net.Oid4Vp.Tests.Verifier;
 
 public class MsoMdocVpFormatValidatorTests
 {
+    private const string Doctype = "org.iso.18013.5.1.mDL";
+    private const string ClientId = "x509_san_dns:verifier.example.com";
+    private const string Nonce = "request-nonce";
+    private const string MdocNonce = "wallet-nonce";
+    private const string ResponseUri = "https://verifier.example.com/response";
+    private const string Origin = "https://verifier.example.com";
+
     [Fact]
     public async Task ValidateAsync_WithEmptyPresentation_ShouldFail()
     {
@@ -59,6 +72,194 @@ public class MsoMdocVpFormatValidatorTests
 
         result.IsValid.Should().BeFalse();
         result.Error.Should().Contain("doctype");
+    }
+
+    [Theory]
+    [InlineData(MdocNonce)]
+    [InlineData(null)]
+    public async Task ValidateAsync_SignedForThisRequest_ShouldSucceed(string? mdocNonce)
+    {
+        var presentation = await PresentAsync(SessionTranscript.ForOpenId4Vp(ClientId, Nonce, mdocNonce, ResponseUri));
+        var context = CreateContext();
+        context.MdocGeneratedNonce = mdocNonce;
+
+        var result = await ValidateAsync(presentation, context);
+
+        result.Error.Should().BeNull();
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(ClientId)]
+    [InlineData(null)]
+    public async Task ValidateAsync_SignedForThisOrigin_ShouldSucceed(string? clientId)
+    {
+        var presentation = await PresentAsync(SessionTranscript.ForOpenId4VpDcApi(Origin, Nonce, clientId));
+
+        var result = await ValidateAsync(presentation, new VpFormatValidationContext
+        {
+            ExpectedNonce = Nonce,
+            ExpectedOrigin = Origin,
+            ExpectedClientId = clientId
+        });
+
+        result.Error.Should().BeNull();
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WithUnsignedPresentation_ShouldFail()
+    {
+        var presentation = await PresentAsync(transcript: null);
+
+        var result = await ValidateAsync(presentation, CreateContext());
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("Device authentication is missing");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WithUnsignedPresentationAndNoRequestValues_ShouldFail()
+    {
+        var presentation = await PresentAsync(transcript: null);
+
+        var result = await ValidateAsync(presentation, new VpFormatValidationContext());
+
+        result.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WhenVerifierSkipsDeviceSignatures_ShouldStillRequireHolderBinding()
+    {
+        var presentation = await PresentAsync(transcript: null);
+
+        var result = await ValidateAsync(presentation, CreateContext(), verifyDeviceSignature: false);
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("holder binding");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WhenHolderBindingIsNotRequired_ShouldAcceptUnsignedPresentation()
+    {
+        var presentation = await PresentAsync(transcript: null);
+        var context = new VpFormatValidationContext { RequireCryptographicHolderBinding = false };
+
+        var result = await ValidateAsync(presentation, context, verifyDeviceSignature: false);
+
+        result.Error.Should().BeNull();
+        result.IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("client")]
+    [InlineData("nonce")]
+    [InlineData("mdoc nonce")]
+    [InlineData("response URI")]
+    public async Task ValidateAsync_SignedForOtherRequest_ShouldFail(string difference)
+    {
+        var presentation = await PresentAsync(SessionTranscript.ForOpenId4Vp(
+            difference == "client" ? "other" : ClientId,
+            difference == "nonce" ? "other" : Nonce,
+            difference == "mdoc nonce" ? "other" : MdocNonce,
+            difference == "response URI" ? "https://other.example.com/response" : ResponseUri));
+
+        var result = await ValidateAsync(presentation, CreateContext());
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("Device signature");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_SignedForOtherOrigin_ShouldFail()
+    {
+        var presentation = await PresentAsync(
+            SessionTranscript.ForOpenId4VpDcApi("https://other.example.com", Nonce, ClientId));
+
+        var result = await ValidateAsync(presentation, new VpFormatValidationContext
+        {
+            ExpectedNonce = Nonce,
+            ExpectedOrigin = Origin,
+            ExpectedClientId = ClientId
+        });
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain("Device signature");
+    }
+
+    [Theory]
+    [InlineData(nameof(VpFormatValidationContext.ExpectedNonce))]
+    [InlineData(nameof(VpFormatValidationContext.ExpectedClientId))]
+    [InlineData(nameof(VpFormatValidationContext.ExpectedResponseUri))]
+    public async Task ValidateAsync_WithoutRequestValue_ShouldNameTheMissingValue(string property)
+    {
+        var presentation = await PresentAsync(SessionTranscript.ForOpenId4Vp(ClientId, Nonce, MdocNonce, ResponseUri));
+        var context = CreateContext();
+        typeof(VpFormatValidationContext).GetProperty(property)!.SetValue(context, string.Empty);
+
+        var result = await ValidateAsync(presentation, context);
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain(property);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WithResponseUriAndOrigin_ShouldFail()
+    {
+        var presentation = await PresentAsync(SessionTranscript.ForOpenId4Vp(ClientId, Nonce, MdocNonce, ResponseUri));
+        var context = CreateContext();
+        context.ExpectedOrigin = Origin;
+
+        var result = await ValidateAsync(presentation, context);
+
+        result.IsValid.Should().BeFalse();
+        result.Error.Should().Contain(nameof(VpFormatValidationContext.ExpectedOrigin));
+    }
+
+    private static VpFormatValidationContext CreateContext() => new()
+    {
+        ExpectedClientId = ClientId,
+        ExpectedNonce = Nonce,
+        ExpectedResponseUri = ResponseUri,
+        MdocGeneratedNonce = MdocNonce
+    };
+
+    private static Task<VpFormatValidationResult> ValidateAsync(
+        string presentation,
+        VpFormatValidationContext context,
+        bool verifyDeviceSignature = true)
+    {
+        var verifier = new MdocVerifier(new MdocVerificationOptions
+        {
+            VerifyCertificateChain = false,
+            VerifyDeviceSignature = verifyDeviceSignature
+        });
+        return new MsoMdocVpFormatValidator(verifier).ValidateAsync(presentation, CreateMdocQuery(Doctype), context);
+    }
+
+    /// <summary>
+    /// Issues an mdoc and presents it, with a device signature if <paramref name="transcript"/> is given.
+    /// </summary>
+    private static async Task<string> PresentAsync(SessionTranscript? transcript)
+    {
+        using var issuerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var deviceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var certificate = new CertificateRequest("CN=Test Issuer", issuerKey, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1));
+        var document = await new MdocIssuerBuilder()
+            .WithDocType(Doctype)
+            .WithIssuerKey(issuerKey)
+            .WithIssuerCertificate(certificate.RawData)
+            .WithDeviceKey(CoseKey.FromECDsa(deviceKey))
+            .AddClaim("org.iso.18013.5.1", "family_name", "Doe")
+            .BuildAsync(new DefaultCoseCryptoProvider());
+
+        var response = await new MdocPresenter().PresentAsync(
+            document,
+            new Dictionary<string, List<string>> { ["org.iso.18013.5.1"] = new() { "family_name" } },
+            deviceKey,
+            sessionTranscript: transcript);
+        return Base64UrlEncoder.Encode(response.ToCbor());
     }
 
     private static DcqlCredentialQuery CreateMdocQuery(string doctype)

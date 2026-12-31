@@ -56,13 +56,11 @@ public sealed class MsoMdocVpFormatValidator : IVpFormatValidator
             return Task.FromResult(VpFormatValidationResult.Failed($"mso_mdoc DeviceResponse does not contain doctype '{expectedDoctype}'."));
         }
 
-        var sessionTranscript = !string.IsNullOrWhiteSpace(context.ExpectedClientId)
-            ? SessionTranscript.ForOpenId4Vp(
-                context.ExpectedClientId!,
-                context.ExpectedNonce,
-                null,
-                context.ExpectedClientId!)
-            : null;
+        var sessionTranscript = CreateSessionTranscript(context, out var contextError);
+        if (sessionTranscript == null && context.RequireCryptographicHolderBinding)
+        {
+            return Task.FromResult(VpFormatValidationResult.Failed(contextError));
+        }
 
         var results = _verifier.Verify(response, sessionTranscript);
         if (results.Count == 0 || results.Any(result => !result.IsValid))
@@ -71,6 +69,58 @@ public sealed class MsoMdocVpFormatValidator : IVpFormatValidator
             return Task.FromResult(VpFormatValidationResult.Failed(error));
         }
 
+        // The verifier can be configured to skip device authentication
+        if (context.RequireCryptographicHolderBinding && results.Any(result => !result.DeviceSignatureValid))
+        {
+            return Task.FromResult(VpFormatValidationResult.Failed(
+                "mso_mdoc presentation requires cryptographic holder binding, but the MdocVerifier does not verify device signatures."));
+        }
+
         return Task.FromResult(VpFormatValidationResult.Success());
+    }
+
+    /// <summary>
+    /// Builds the session transcript of the expected request, or returns <c>null</c> and an error if the context is incomplete.
+    /// </summary>
+    private static SessionTranscript? CreateSessionTranscript(VpFormatValidationContext context, out string error)
+    {
+        var hasOrigin = !string.IsNullOrWhiteSpace(context.ExpectedOrigin);
+        var hasResponseUri = !string.IsNullOrWhiteSpace(context.ExpectedResponseUri);
+        var hasClientId = !string.IsNullOrWhiteSpace(context.ExpectedClientId);
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(context.ExpectedNonce))
+        {
+            error = "ExpectedNonce is required to validate an mso_mdoc presentation.";
+        }
+        else if (hasOrigin && hasResponseUri)
+        {
+            error = "Set either ExpectedOrigin or ExpectedResponseUri to validate an mso_mdoc presentation, not both.";
+        }
+        else if (hasOrigin)
+        {
+            return SessionTranscript.ForOpenId4VpDcApi(
+                context.ExpectedOrigin!,
+                context.ExpectedNonce,
+                hasClientId ? context.ExpectedClientId : null);
+        }
+        else if (!hasResponseUri)
+        {
+            error = "ExpectedResponseUri, or ExpectedOrigin for the Digital Credentials API, is required to validate an mso_mdoc presentation.";
+        }
+        else if (!hasClientId)
+        {
+            error = "ExpectedClientId is required to validate an mso_mdoc presentation.";
+        }
+        else
+        {
+            return SessionTranscript.ForOpenId4Vp(
+                context.ExpectedClientId!,
+                context.ExpectedNonce,
+                context.MdocGeneratedNonce,
+                context.ExpectedResponseUri!);
+        }
+
+        return null;
     }
 }

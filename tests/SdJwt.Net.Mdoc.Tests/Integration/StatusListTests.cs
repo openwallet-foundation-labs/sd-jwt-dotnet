@@ -161,6 +161,7 @@ public class StatusListTests : TestBase
         var verifier = new MdocVerifier(new MdocVerificationOptions
         {
             TrustedIssuers = { certificate.RawData },
+            VerifyDeviceSignature = false,
             VerifyRevocation = true,
             RevocationProvider = new StatusListRevocationProvider(statusVerifier, statusOptions)
         });

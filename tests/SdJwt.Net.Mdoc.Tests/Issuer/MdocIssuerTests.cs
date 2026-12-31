@@ -193,4 +193,28 @@ public class MdocIssuerTests : TestBase
         builder.Should().NotBeNull();
         builder.Should().BeOfType<MdocIssuerBuilder>();
     }
+
+    [Fact]
+    public async Task IssueAsync_WithPrivateDeviceKey_WritesOnlyPublicKeyToMso()
+    {
+        // Arrange
+        var deviceCoseKey = CoseKey.FromECDsa(DeviceKey);
+        deviceCoseKey.HasPrivateKey.Should().BeTrue();
+
+        // Act
+        var document = await new MdocIssuerBuilder()
+            .WithDocType(MdlDocType)
+            .WithIssuerKey(IssuerSigningKey)
+            .WithDeviceKey(deviceCoseKey)
+            .AddClaim(MdlNamespace, "family_name", "Doe")
+            .BuildAsync(new DefaultCoseCryptoProvider());
+
+        // Assert
+        var payload = CoseSign1.FromCbor(document.IssuerSigned.IssuerAuth!).Payload!;
+        var publishedKey = CoseKey.FromCbor(MobileSecurityObject.FromCbor(payload).DeviceKeyInfo!.DeviceKey);
+        publishedKey.HasPrivateKey.Should().BeFalse();
+        publishedKey.X.Should().Equal(deviceCoseKey.X);
+        publishedKey.Y.Should().Equal(deviceCoseKey.Y);
+        Convert.ToHexString(document.ToCbor()).Should().NotContain(Convert.ToHexString(deviceCoseKey.D!));
+    }
 }

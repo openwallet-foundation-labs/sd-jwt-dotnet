@@ -37,10 +37,44 @@ public sealed class PresentationSubmissionValidator
     /// <param name="presentationEnvelope">The submitted presentation envelope or VP token collection.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The validation result.</returns>
+    public Task<PresentationSubmissionValidationResult> ValidateAsync(
+        PresentationDefinition definition,
+        PresentationSubmission submission,
+        object presentationEnvelope,
+        CancellationToken cancellationToken = default)
+    {
+        return ValidateAsync(
+            definition,
+            submission,
+            presentationEnvelope,
+            isSelectivelyDisclosable: false,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Validates the submitted envelope against a presentation definition and presentation submission, for callers
+    /// that know whether the submitted credentials support selective disclosure.
+    /// </summary>
+    /// <remarks>
+    /// The payload of a verified SD-JWT no longer holds its digests or disclosures, so support for
+    /// <c>limit_disclosure</c> cannot be detected from it. Set <paramref name="isSelectivelyDisclosable"/> to
+    /// <see langword="true"/> only when the format of every credential in the envelope has been verified. Do not base
+    /// it on the <c>format</c> of the presentation submission, which the holder supplies.
+    /// </remarks>
+    /// <param name="definition">The expected presentation definition.</param>
+    /// <param name="submission">The presentation submission to validate.</param>
+    /// <param name="presentationEnvelope">The submitted presentation envelope or VP token collection.</param>
+    /// <param name="isSelectivelyDisclosable">
+    /// <see langword="true"/> if every credential in the envelope is known to support selective disclosure;
+    /// <see langword="false"/> to detect it from each credential.
+    /// </param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The validation result.</returns>
     public async Task<PresentationSubmissionValidationResult> ValidateAsync(
         PresentationDefinition definition,
         PresentationSubmission submission,
         object presentationEnvelope,
+        bool isSelectivelyDisclosable,
         CancellationToken cancellationToken = default)
     {
         if (definition == null)
@@ -117,6 +151,7 @@ public sealed class PresentationSubmissionValidator
                 var constraintResult = await _constraintEvaluator.EvaluateAsync(
                     claimObject,
                     descriptor.Constraints!,
+                    isSelectivelyDisclosable,
                     cancellationToken);
 
                 if (!constraintResult.IsSuccessful)

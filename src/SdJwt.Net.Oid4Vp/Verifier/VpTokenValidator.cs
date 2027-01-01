@@ -1057,10 +1057,12 @@ public class VpTokenValidator
             jsonPathEvaluator,
             constraintEvaluator);
 
+        // Every token here was parsed and verified as an SD-JWT, but its processed payload no longer shows that.
         var validation = await validator.ValidateAsync(
             expectedDefinition,
             pexSubmission,
             envelope,
+            isSelectivelyDisclosable: true,
             cancellationToken);
 
         if (validation.IsValid)

@@ -66,6 +66,70 @@ public class SdJwtVcVerifierEnhancedTests : TestBase
         Assert.True(result.KeyBindingVerified);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Verify_WithVerifiedKeyBinding_ReturnsKeyBindingJwtPayload(bool jsonSerialization)
+    {
+        var result = await VerifyWithKeyBindingAsync(jsonSerialization, validateKeyBinding: true);
+
+        Assert.True(result.KeyBindingVerified);
+        Assert.NotNull(result.KeyBindingJwtPayload);
+        Assert.Equal("123", result.KeyBindingJwtPayload["nonce"]);
+        Assert.Equal("https://verifier.com", Assert.Single(result.KeyBindingJwtPayload.Aud));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Verify_WithUnverifiedKeyBinding_ReturnsNoKeyBindingJwtPayload(bool jsonSerialization)
+    {
+        var result = await VerifyWithKeyBindingAsync(jsonSerialization, validateKeyBinding: false);
+
+        Assert.False(result.KeyBindingVerified);
+        Assert.Null(result.KeyBindingJwtPayload);
+    }
+
+    private async Task<SdJwtVcVerificationResult> VerifyWithKeyBindingAsync(
+        bool jsonSerialization,
+        bool validateKeyBinding)
+    {
+        var issuance = new SdJwtVcIssuer(IssuerSigningKey, IssuerSigningAlgorithm).Issue(
+            "https://example.com/vct",
+            new SdJwtVcPayload { Issuer = TrustedIssuer },
+            new SdIssuanceOptions(),
+            HolderPublicJwk);
+        var presentation = new SdJwtHolder(issuance.Issuance).CreatePresentation(
+            _ => true,
+            new JwtPayload { { "aud", "https://verifier.com" }, { "nonce", "123" } },
+            HolderPrivateKey,
+            HolderSigningAlgorithm);
+        var verifier = new SdJwtVcVerifier(_ => Task.FromResult(IssuerSigningKey));
+        var validationParams = new TokenValidationParameters
+        {
+            ValidIssuer = TrustedIssuer,
+            ValidateAudience = false,
+            ValidateLifetime = false
+        };
+        var kbValidationParams = validateKeyBinding
+            ? new TokenValidationParameters
+            {
+                ValidateIssuer = false,
+                ValidAudience = "https://verifier.com",
+                ValidateLifetime = false
+            }
+            : null;
+
+        return jsonSerialization
+            ? await verifier.VerifyJsonSerializationAsync(
+                JsonSerializer.Serialize(
+                    SdJwtJsonSerializer.ToFlattenedJsonSerialization(presentation),
+                    SdJwtConstants.DefaultJsonSerializerOptions),
+                validationParams,
+                kbValidationParams)
+            : await verifier.VerifyAsync(presentation, validationParams, kbValidationParams);
+    }
+
     [Fact]
     public async Task VerifyAsync_ShouldThrow_WhenMissingVct()
     {

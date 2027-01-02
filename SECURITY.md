@@ -2,11 +2,17 @@
 
 ## Supported Versions
 
-The following versions of the SdJwt.Net ecosystem are currently being supported with security updates:
+This table shows which versions of the SdJwt.Net packages get security updates:
 
-| Version | Supported          | Release Date | End of Support |
-| ------- | ------------------ | ------------ | -------------- |
-| 1.0.x   | :white_check_mark: | 2025-12-10   | Active LTS     |
+| Version | Supported | Release Date |
+| ------- | --------- | ------------ |
+| 3.0.x   | Yes       | 2027-01-02   |
+| 2.0.x   | No        | 2026-12-31   |
+| 1.0.x   | No        | 2026-02-28   |
+
+Versions 1.0.x and 2.0.x have known security flaws. Upgrade to 3.0.0 or later, and read the
+[3.0.0 release notes](https://github.com/openwallet-foundation-labs/sd-jwt-dotnet/releases/tag/v3.0.0) first, because
+it contains breaking changes.
 
 ## Reporting a Vulnerability
 
